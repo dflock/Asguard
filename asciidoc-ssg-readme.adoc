@@ -1,0 +1,786 @@
+= The asg Site Generator
+:project: asg
+:toc: macro
+:toclevels: 2
+:icons: font
+:experimental:
+:source-highlighter: syntect
+ifdef::env-github[]
+:tip-caption: :bulb:
+:note-caption: :information_source:
+:important-caption: :heavy_exclamation_mark:
+:caution-caption: :fire:
+:warning-caption: :warning:
+endif::[]
+
+{project} is a static site generator for AsciiDoc, written in Rust and built on the https://github.com/nlopes/acdc[acdc] parser.
+It ships as a single static binary with no runtime dependencies.
+
+Most static site generators treat markup as a black box: Markdown goes in, an HTML string comes out, and site features such as front matter, shortcodes and link checking are added on top.
+{project} works the other way round, treating *the AsciiDoc document model as the site model*:
+
+* Document attributes are page and site metadata.
+* The section tree is the navigation.
+* Anchors form one validated link graph across the whole site.
+* Blocks and roles are semantic content that the site can index: a titled figure, an `[abstract]`, a glossary or a `[.deprecated]` section.
+* AsciiDoc's own macros are the extension system.
+
+If you already write AsciiDoc, you don't learn a new dialect.
+Your pages stay ordinary AsciiDoc that still reads well on GitHub, in Asciidoctor and in your editor's preview.
+
+toc::[]
+
+== Why {project}?
+
+Your content stays portable::
+There is no front matter and no shortcode syntax.
+{project} adds meaning through standard attributes, roles, conditionals and macros, so the same file works everywhere AsciiDoc does.
+
+The build is a validator::
+Every cross-reference, citation, glossary link, include, site macro and attribute reference is checked before anything is published.
+Problems are reported at the exact file and line, even inside included files.
+A broken link is a build error, not a 404 someone finds later.
+
+Documentation features, not just a blog engine::
+You get a site-wide index of terms, a site-wide glossary and bibliography, lists of figures and examples, book chunking with previous and next links, build-time code highlighting with callouts, and MathML math.
+No client-side JavaScript is required for any of them.
+
+Asciidoctor-compatible output::
+Pages render to the same HTML structure and CSS classes as Asciidoctor, so existing Asciidoctor stylesheets work.
+Themes restyle individual block types with small templates and leave everything else alone.
+
+Fast and self-contained::
+Pages are parsed in parallel, and rebuilds are incremental: when a partial changes, only the pages that include it are rebuilt.
+The binary is statically linked and has no C dependencies.
+
+== Quick start
+
+=== Install
+
+Download a binary for your platform from the releases page, or build from source:
+
+[source,console]
+----
+$ cargo install asg
+----
+
+Linux binaries are statically linked against musl and run on any distribution.
+
+=== Create and serve a site
+
+[source,console]
+----
+$ asg new my-site
+$ cd my-site
+$ asg serve
+Serving on http://localhost:8080 (live reload enabled)
+----
+
+Edit any `.adoc` file under `content/` and the browser reloads.
+When you're ready to publish:
+
+[source,console]
+----
+$ asg build
+Built 214 pages in 0.8s → public/
+----
+
+`public/` is a plain static site.
+Upload it to any static host.
+
+=== Check without building
+
+[source,console]
+----
+$ asg check
+content/guide/install.adoc:42:7: error: xref target not found: setup.adoc#prereqs
+  included from content/guide/index.adoc:12
+content/blog/2026-10-launch.adoc:8: warning: unknown lifecycle role "depricated"
+2 problems (1 error, 1 warning)
+----
+
+`asg check` runs every validation without writing output, so it fits in CI and pre-commit hooks.
+
+== A site at a glance
+
+[source,text]
+----
+my-site/
+├── site.toml            # site configuration
+├── content/             # pages; every .adoc file here becomes a page
+│   ├── index.adoc
+│   ├── _attributes.adoc # attribute defaults for this folder and below
+│   ├── guide/
+│   │   ├── _attributes.adoc
+│   │   ├── index.adoc
+│   │   └── install.adoc
+│   ├── blog/
+│   ├── references.adoc  # a shared bibliography
+│   └── glossary.adoc    # a shared glossary
+├── partials/            # include-only files; never become pages
+├── docinfo/             # head and footer snippets
+├── static/              # images and other assets, copied and fingerprinted
+├── templates/           # your template overrides (optional)
+└── themes/              # installed themes (optional)
+----
+
+Files whose names start with `_`, and everything in `partials/`, are include-only.
+Every other `.adoc` file under `content/` becomes a page.
+`content/guide/install.adoc` is published as `/guide/install/`.
+
+== Writing pages
+
+=== The header is the metadata
+
+There is no front matter.
+A page's AsciiDoc header holds everything {project} needs:
+
+[source,asciidoc]
+----
+= Installing the CLI: A Five-Minute Guide
+Ada Lovelace <ada@example.org>; Charles Babbage
+v2.1, 2026-10-01: Added Windows instructions
+:description: Install the command-line tool on Linux, macOS or Windows.
+:keywords: install, cli, setup
+:page-layout: guide
+:page-draft:
+----
+
+[cols="1,2"]
+|===
+| Header element | What {project} does with it
+
+| Title and subtitle
+| Page `<title>`, heading, subtitle, and the Open Graph title
+
+| Authors
+| Bylines, an author page per author, and feed `<author>` entries.
+Add bios and avatars in `site.toml`.
+
+| Revision line
+| `revdate` drives "last updated" and feed dates.
+`revnumber` labels versioned documentation.
+`revremark` is shown as a "what changed" note on the page and in feeds.
+
+| `:description:`
+| `<meta name="description">`, link previews and the page summary
+
+| `:keywords:`
+| `<meta name="keywords">`, and the page's tags unless `:page-tags:` is set
+
+| `:page-*:` attributes
+| Settings that only matter to {project}, such as `:page-layout:`, `:page-tags:` and `:page-draft:`.
+Templates can read any `page-*` attribute.
+|===
+
+Page metadata belongs in the header.
+Attributes set later in the body still affect the content that follows them, but they don't change the page's metadata.
+
+Migrating from a Markdown site?
+Set `skip-front-matter` in `site.toml` and existing YAML front matter is read and mapped to the same fields.
+
+=== Page summaries
+
+Listings, feeds, search results and link previews use the first of these that the page has:
+
+. `:description:` in the header
+. an `[abstract]` block
+. the preamble (the content before the first section), shortened at a block boundary
+
+Write an `[abstract]` when you want a listing excerpt that differs from the meta description.
+
+=== Site-wide attributes
+
+Attribute references such as `\{product-name}` resolve inside content, so site-wide variables need no special syntax.
+Values come from five layers, where later layers win:
+
+. `[attributes]` in `site.toml`
+. the language defaults for the page's language (see <<localisation>>)
+. `_attributes.adoc` files, from the content root down to the page's folder
+. the page's own header
+. `-a name=value` on the command line
+
+Values from the command line can't be overridden by a page.
+Everything else can, following AsciiDoc's usual rules, including unsetting with `!` and soft-setting with `@`.
+
+A `url-` naming convention keeps external links in one place:
+
+[source,asciidoc]
+----
+:url-repo: https://github.com/example/widget
+:url-issues: {url-repo}/issues
+----
+
+TIP: In strict builds, an attribute reference that isn't defined, such as a misspelt `\{product-nmae}`, is an error.
+
+=== Includes
+
+Includes work as they do in Asciidoctor, including tagged regions, line ranges, `leveloffset` and `indent`.
+Include tagged regions straight from real source files so code samples never go stale:
+
+[source,asciidoc]
+----
+[source,rust]
+\include::../../examples/client.rs[tag=connect]
+----
+
+Paths resolve relative to the file that contains the include.
+For safety:
+
+* Includes can't reach outside the site root.
+Symlinks are resolved before the check, so a link can't be used to escape.
+* Remote (`https://`) includes are off unless you enable them in `site.toml` and list the allowed hosts.
+* Each include can select up to 10 MiB of text.
+Use `tag=` or `lines=` to take part of a larger file.
+* All the includes on one page share a budget of 64 MiB.
+A partial included five times counts five times.
+If a page really needs more, raise `max_total_bytes` under `[includes]` in `site.toml`.
+
+{project} records every include, including missing optional ones.
+When a partial changes, or an optional file appears, only the pages that use it are rebuilt.
+
+=== Content that adapts to where it's read
+
+{project} always sets the `env-site` attribute, following the same convention as Antora (`env-antora`) and GitHub (`env-github`).
+Put site-only features behind it, and the same file still reads well everywhere else:
+
+[source,asciidoc]
+----
+\ifdef::env-site[]
+pagelist::guides[limit=5]
+\endif::[]
+\ifndef::env-site[]
+See the link:guides/[guides folder].
+\endif::[]
+----
+
+=== Build profiles
+
+Profiles are named sets of attributes, defined in `site.toml`:
+
+[source,toml]
+----
+[profiles.draft]
+attributes = { draft = true }
+
+[profiles.enterprise]
+attributes = { edition = "enterprise" }
+----
+
+[source,console]
+----
+$ asg serve --profile draft
+$ asg build --profile enterprise
+----
+
+Content wrapped in `\ifdef::draft[]` appears only in preview builds.
+The same mechanism produces product editions or variants from one source tree.
+
+== Links that can't break
+
+=== Cross-references between pages
+
+Link to another page, or to any section, block or anchor in it, with an ordinary xref:
+
+[source,asciidoc]
+----
+See xref:guide/install.adoc#prereqs[] before you start.
+----
+
+{project} checks every target at build time and writes the real output URL, so pretty URLs and a base path just work.
+When the link text is empty, it uses the target's title or `reftext`, just as AsciiDoc does within a page.
+`xrefstyle` works across pages too: `xref:guide/install.adoc#prereqs[xrefstyle=short]` renders as "Section 2.3" wherever it appears.
+
+=== Citations and a shared bibliography
+
+Keep one bibliography for the whole site:
+
+[source,asciidoc]
+.content/references.adoc
+----
+[bibliography]
+== References
+
+* [[[knuth84,Knuth 1984]]] Donald E. Knuth. _Literate Programming_. 1984.
+----
+
+Then cite it from any page with a plain `\<<knuth84>>`.
+Unknown or duplicate keys are build errors, and the bibliography page lists the pages that cite each entry.
+
+=== A shared glossary
+
+Define terms in `[glossary]` sections on any page:
+
+[source,asciidoc]
+----
+[glossary]
+== Glossary
+
+idempotent:: An operation that has the same effect however many times it runs.
+----
+
+{project} merges every glossary into one alphabetised glossary page.
+Each term gets a stable anchor that any page can link to with an ordinary xref, and a term defined twice with different text produces a warning.
+Terms are not linked automatically; you choose where to link them.
+
+=== A site-wide index
+
+Mark index terms where they occur:
+
+[source,asciidoc]
+----
+Retries are ((idempotent)) only if (((retries, safety))) the handler is.
+----
+
+{project} builds an A–Z index page for the whole site, with each entry linking to the exact place the term appears, including `see` and `see also` entries.
+
+=== Figures, tables and examples
+
+Give a block a title and it becomes a numbered, linkable piece of content:
+
+[source,asciidoc]
+----
+[#request-lifecycle]
+.Request lifecycle
+image::lifecycle.svg[]
+----
+
+{project} can generate lists of figures, tables and examples for the whole site or for one book.
+Search results link straight to the matching example, not just the top of its page, and other pages can link to "Figure 3" with an xref.
+
+=== External links
+
+[source,console]
+----
+$ asg check --external
+----
+
+This checks every external URL in the site, with caching and per-host rate limits, and reports failures at file and line.
+It's kept out of normal builds so they stay fast and reproducible.
+
+=== Everything {project} checks
+
+[cols="2,3,1"]
+|===
+| Check | What fails | Severity
+
+| Cross-references
+| Unknown pages, sections, blocks or anchors
+| Error
+
+| Citations and glossary links
+| Unknown keys or terms
+| Error
+
+| Includes
+| Missing files, paths outside the site root, oversized selections, or a page over its total include budget (`opts=optional` targets may be missing)
+| Error
+
+| Raw HTML
+| Passthrough blocks and `+pass:[]+` macros, when the passthrough policy is `deny` (see <<trust>>)
+| Error
+
+| Site macros
+| Unknown macro names or missing required attributes
+| Error
+
+| Recovered content
+| Unterminated blocks, incomplete tables and other content the parser had to recover
+| Error in strict builds
+
+| Attribute references
+| References to undefined attributes
+| Error in strict builds
+
+| Lifecycle roles
+| Roles that look like lifecycle markers but aren't declared
+| Warning
+
+| Recommended practices
+| AsciiDoc recommended-practice lint checks
+| Warning
+
+| External links
+| Unreachable URLs (`asg check --external` only)
+| Warning
+
+| Everything else
+| Any other parser or converter warning, such as a deprecated `toc2` setting
+| Warning, or an error with `--fail-on-warnings`
+|===
+
+Two settings make a build stricter, and they combine:
+
+* `--strict` (or `strict = true` in `site.toml`) turns recovered content and undefined attribute references into errors.
+* `--fail-on-warnings` (or `fail_on_warnings = true`) makes the command exit with an error if there are any warnings at all, while still writing the output so you can inspect it.
+
+These match the acdc command-line tool's `--strict` and `--fail-on-warnings` options, and Asciidoctor's `--failure-level WARN`.
+
+== Rich content
+
+=== Source code
+
+Code is highlighted at build time, so pages need no JavaScript for it.
+Callouts, line numbers and highlighted lines all work:
+
+[source,asciidoc,subs=-callouts]
+-----
+[source,rust,linenums,highlight=2]
+----
+let client = Client::connect(url)?; // <1>
+client.retry(3);                    // <2>
+----
+<1> Opens a pooled connection.
+<2> Retries are safe because the handler is idempotent.
+-----
+
+Highlighting uses CSS classes by default, so the theme controls the colours.
+Choose a built-in colour scheme with `:highlight-style:`.
+
+=== Math
+
+Write formulas with `stem:[]`, `latexmath:[]`, `asciimath:[]` or a `[stem]` block.
+{project} converts them to MathML at build time, which every current browser displays natively without KaTeX or MathJax.
+
+The notation follows Asciidoctor's rules.
+`stem:[]` uses AsciiMath unless the page sets `:stem: latexmath` (or its aliases `latex` and `tex`), and `[latexmath]` or `[asciimath]` blocks always use their own notation.
+Attribute references inside formulas are kept as formula text unless the block sets `subs="+attributes"`.
+
+[source,asciidoc]
+----
+The roots are stem:[x = (-b +- sqrt(b^2 - 4ac)) / (2a)].
+----
+
+=== Collapsible blocks
+
+`[%collapsible]` blocks become `<details>` elements, which need no JavaScript.
+Use them for long tables, optional detail and FAQ answers.
+
+=== Data from files
+
+CSV and DSV tables can come straight from data files, which suits comparison pages and changelogs:
+
+[source,asciidoc]
+----
+[%header,format=csv]
+|===
+\include::../data/plans.csv[]
+|===
+----
+
+=== Video
+
+Use AsciiDoc's standard video macro, `video::dQw4w9WgXcQ[youtube]` or `video::76979871[vimeo]`.
+The default theme renders a privacy-friendly embed that loads the player only when the reader clicks it.
+
+=== Content lifecycle
+
+Mark sections and blocks with roles or attributes you declare in `site.toml`:
+
+[source,asciidoc]
+----
+[.deprecated, since=2.0]
+=== The legacy sync API
+----
+
+[source,toml]
+----
+[lifecycle]
+roles = ["deprecated", "experimental", "new"]
+attributes = ["since", "until"]
+----
+
+{project} shows a badge, adds the section to generated "deprecated" and "new in 2.0" pages, and warns about misspelt markers.
+Combine `until=` with profiles to hide old content in newer versioned builds.
+
+== Books
+
+Set `:doctype: book` and {project} splits the book into one page per chapter, or per part, with previous and next links:
+
+[source,toml]
+----
+[books."handbook/index.adoc"]
+chunk = "chapter"   # or "part"
+----
+
+Cross-references, footnotes and numbering resolve across the split pages.
+Prefaces, appendices, glossaries, bibliographies and colophons each get their own layout, and a part's `[partintro]` becomes its landing page.
+
+== Search engines and link previews
+
+{project} writes JSON-LD and Open Graph tags from content you've already written:
+
+[cols="1,2"]
+|===
+| Output | Source
+
+| `Article` / `TechArticle`
+| Title, authors, revision date, description or summary, keywords
+
+| `BreadcrumbList`
+| The page's place in the site's navigation
+
+| `FAQPage`
+| `[qanda]` lists
+
+| `Book`
+| Book doctype documents and their chapter pages
+|===
+
+A sitemap, Atom feeds per collection and a section-level search index are generated as well.
+
+[#localisation]
+== Localisation
+
+AsciiDoc already translates its own generated text through attributes such as `toc-title`, `example-caption`, `appendix-caption` and `last-update-label`.
+{project} builds on that instead of adding a separate translation system:
+
+[source,text]
+----
+content/
+├── en/
+│   └── guide/install.adoc
+└── fr/
+    └── guide/install.adoc
+----
+
+[source,toml]
+----
+[languages.en]
+default = true
+
+[languages.fr]
+attributes = "i18n/fr.adoc"   # AsciiDoc labels and theme strings
+----
+
+* Each language folder sets `:lang:`, which is written to `<html lang>`.
+* AsciiDoc's labels and the theme's own strings, such as "Next page", come from the language's attribute file.
+* Pages that translate each other share a `:page-translation-key:`, which drives the language switcher and `hreflang` links.
+
+== Extending {project}
+
+=== Site macros
+
+Site features use AsciiDoc's macro syntax:
+
+[cols="1,2"]
+|===
+| Macro | Renders
+
+| `pagelist::blog[limit=5,sort=revdate]`
+| The latest pages in a collection
+
+| `children::[]`
+| The pages below the current page
+
+| `related::[]`
+| Pages that share tags with the current page
+
+| `tags::[]`
+| A tag cloud
+|===
+
+Your own macros are templates.
+A block macro named `pricing::` renders `templates/macros/pricing.html`, which receives the macro's target and attributes:
+
+[source,asciidoc]
+----
+pricing::enterprise[currency=EUR]
+----
+
+Unknown macro names are build errors, so a typo never ships as literal text.
+Wrap site macros in `\ifdef::env-site[]` when the page should also read well elsewhere.
+
+TIP: Before writing a macro, check whether AsciiDoc already has one.
+Standard macros such as `video::`, `image::`, `kbd:`, `btn:` and `menu:` keep your content portable.
+
+=== Themes and template overrides
+
+The default theme is built into the binary, so a site needs nothing but content.
+To change how a particular kind of block looks, add a template for it.
+Every block without a template keeps the standard Asciidoctor-compatible HTML, so existing Asciidoctor CSS continues to work.
+
+[source,text]
+----
+templates/
+├── blocks/
+│   ├── admonition.html           # every admonition
+│   ├── admonition-warning.html   # WARNING admonitions only
+│   ├── listing-source.html       # source blocks
+│   ├── sidebar-callout-box.html  # sidebars with the callout-box role
+│   ├── video-youtube.html
+│   └── section-appendix.html
+├── inlines/
+│   └── footnote.html
+├── macros/
+│   └── pricing.html
+└── layouts/
+    ├── default.html
+    └── guide.html                # used by :page-layout: guide
+----
+
+The most specific template wins.
+Variants are chosen by block style or admonition type, video provider, special section type, and first role.
+
+{project} looks for a template in your `templates/` folder first, then the active theme, then the built-in theme.
+If none of them has one, it uses the standard HTML.
+
+Templates use https://github.com/mitsuhiko/minijinja[MiniJinja] syntax and receive:
+
+[cols="1,3"]
+|===
+| Variable | Contents
+
+| `node`
+| The block's kind, ID, roles, style, title, caption, attributes and source location
+
+| `content`
+| The block's contents, already rendered
+
+| `default`
+| The standard HTML for the whole block
+
+| `page`
+| The current page's title, URL and `page-*` attributes
+
+| `site`
+| The site registry: other pages, sections, terms and figures
+|===
+
+Many overrides only need to wrap the standard output:
+
+[source,html]
+----
+<div class="callout-frame">{{ default }}</div>
+----
+
+Values from documents, such as titles and attributes, are escaped automatically.
+`content` and `default` are already-rendered HTML, so they include any raw HTML the author wrote in passthroughs (see <<trust>>).
+A template error stops the build and names the template, the block type and the source line it was rendering.
+
+=== Head and footer snippets
+
+Analytics scripts, extra CSS and other head or footer content use AsciiDoc's docinfo files:
+
+* `docinfo/docinfo.html` and `docinfo/docinfo-footer.html` apply to every page (`:docinfo: shared`)
+* `<page>-docinfo.html` next to a page applies to that page only (`:docinfo: private`)
+
+Attribute references such as `\{url-analytics}` work inside them.
+
+[#trust]
+== Trusted content and raw HTML
+
+{project} keeps the build itself safe: includes can't leave the site root, remote includes are off by default, and include sizes are limited.
+
+It does not filter the HTML in your pages, and neither does Asciidoctor.
+Passthrough blocks (`{plus}{plus}{plus}{plus}`) and `+pass:[]+` macros publish raw HTML exactly as written, including `<script>` tags.
+That's AsciiDoc's escape hatch for one-off markup, and it's fine when you trust everyone who writes for the site.
+
+If your site accepts content from people you don't fully trust, such as pull requests from the public, set a passthrough policy:
+
+[source,toml]
+----
+[content]
+passthrough = "deny"   # "allow" (default), "deny" or "sanitize"
+----
+
+[cols="1,3"]
+|===
+| Policy | Effect
+
+| `allow`
+| Raw HTML is published as written.
+
+| `deny`
+| Any passthrough block or `pass:` macro is a build error, reported at file and line.
+
+| `sanitize`
+| Page HTML is cleaned against an allowlist of safe elements and attributes before the layout is applied.
+Theme templates and layouts are trusted and aren't filtered.
+|===
+
+`deny` is the easiest to reason about, and suits most documentation sites that take outside contributions.
+
+== Configuration
+
+A minimal `site.toml`:
+
+[source,toml]
+----
+title = "Widget Documentation"
+base_url = "https://docs.example.org/"
+theme = "default"
+strict = true
+fail_on_warnings = false
+
+[attributes]
+product-name = "Widget"
+url-repo = "https://github.com/example/widget"
+sectanchors = true
+icons = "font"
+
+[collections.blog]
+path = "blog"
+sort = "revdate"
+feed = true
+
+[authors."Ada Lovelace"]
+bio = "Maintainer of the Widget CLI."
+avatar = "static/ada.png"
+
+[includes]
+remote = false        # set to true and list hosts to allow https:// includes
+# allow_hosts = ["raw.githubusercontent.com"]
+# max_total_bytes = 67108864   # per-page include budget; default 64 MiB
+
+[content]
+passthrough = "allow" # "deny" or "sanitize" for untrusted contributors
+----
+
+`asg new` writes a commented `site.toml` with every option.
+
+== Coming from other tools
+
+Asciidoctor::
+Your documents work unchanged.
+{project} adds the site: navigation, cross-page links, validation, layouts, feeds and search.
+The HTML matches Asciidoctor's structure, so your stylesheet carries over.
+Older documents that set the deprecated `toc2` attribute still work but produce a warning; use `:toc: left` instead.
+
+Antora::
+{project} also uses `page-*` attributes and the `env-*` convention, so many pages need no changes.
+It organises content as a single folder tree rather than components, modules and versions spread across repositories.
+Use profiles and lifecycle attributes for versioned output.
+
+Hugo, Jekyll, Zola and other Markdown generators::
+The header replaces front matter, AsciiDoc macros replace shortcodes, and attributes replace site variables.
+Turn on `skip-front-matter` while migrating so existing pages keep their metadata.
+
+== Limitations
+
+* Counter attributes (`+{counter:name}+`) are not supported.
+Use ordered lists or explicit numbers instead.
+* Tables are limited to 100 columns and 1,000 rows, and each include to 10 MiB of selected text.
+These limits are fixed, to protect the build from runaway allocation.
+The total include budget per page (64 MiB by default) can be raised in `site.toml`.
+* Pages are not sanitised unless you choose the `sanitize` passthrough policy.
+* Glossary terms are never linked automatically.
+* External link checking runs only with `asg check --external`.
+
+== How it works
+
+{project} is built on https://github.com/nlopes/acdc[acdc], a Rust AsciiDoc parser and converter.
+A build runs in six steps:
+
+. *Discover* every page under `content/`.
+. *Parse* the pages in parallel, recording each page's includes.
+. *Index* everything that can be linked: pages, sections, anchors, figures, glossary terms, bibliography entries, index terms and site macros.
+. *Resolve* every reference against that index, and report anything that doesn't resolve.
+. *Render* each page with acdc's HTML converter, asking {project} for each link's URL and each template override.
+. *Emit* pages, feeds, the sitemap, the search index and the generated index, glossary and bibliography pages.
+
+Because the whole site is indexed before any HTML is written, every page knows about every other page's titles, anchors and metadata.
+
+== License
+
+{project} is dual-licensed under MIT or Apache-2.0, at your option.
