@@ -158,8 +158,12 @@ v2.1, 2026-10-01: Added Windows instructions
 | Bylines, an author page per author, and feed `<author>` entries.
 Add bios and avatars in `site.toml`.
 
+| `:page-pubdate:`
+| The date the page was first published, used for dated URLs, sorting and feeds (see <<permalinks>>)
+
 | Revision line
-| `revdate` drives "last updated" and feed dates.
+| `revdate` drives "last updated" displays and the feed's updated date.
+Editing a post and bumping `revdate` never changes its URL.
 `revnumber` labels versioned documentation.
 `revremark` is shown as a "what changed" note on the page and in feeds.
 
@@ -361,10 +365,79 @@ Choose how page URLs end in `site.toml`:
 
 An `index.adoc` page is always published at its folder's URL.
 
+[#permalinks]
+=== Collections and permalinks
+
+A collection is a folder of pages that are listed, sorted and fed together, such as a blog.
+By default its pages get ordinary folder-based URLs.
+To publish a blog at `/2026/10/14/my-post/`, give the collection a permalink pattern instead:
+
+[source,toml]
+----
+[collections.blog]
+path = "blog"
+permalink = "/{year}/{month}/{day}/{slug}/"
+sort = "pubdate"
+feed = true
+archives = ["year", "month"]
+----
+
+Posts then live in one flat folder:
+
+[source,text]
+----
+content/blog/my-post.adoc   →   /2026/10/14/my-post/
+----
+
+[cols="1,3"]
+|===
+| Placeholder | Comes from
+
+| `+{slug}+`
+| `:page-slug:`, otherwise the file name without `.adoc`
+
+| `+{year}+`, `+{month}+`, `+{day}+`
+| The publication date, zero-padded
+
+| `+{collection}+`
+| The collection's name
+
+| `+{category}+`, or any other name
+| The matching `page-` attribute, such as `:page-category:`, made URL-safe
+|===
+
+The publication date comes from `:page-pubdate:` in the header:
+
+[source,asciidoc]
+----
+= Launching Widget 2.0
+Ada Lovelace
+v1.1, 2026-10-20: Fixed a typo
+:page-pubdate: 2026-10-14
+----
+
+If a post has no `:page-pubdate:`, a date at the start of the file name works too: `2026-10-14-my-post.adoc` is published on 14 October 2026 with the slug `my-post`.
+A post with neither is a build error.
+
+`:page-pubdate:` and `revdate` mean different things.
+The publication date decides the URL and the order of posts; `revdate` is when the post was last updated.
+Fixing a typo and bumping `revdate` never moves a post.
+If `:page-pubdate:` includes a time, the `timezone` in `site.toml` decides which day it falls on.
+
+Other details:
+
+* Link to posts by their source file as usual, `xref:blog/my-post.adoc[]`.
+{project} writes the permalink, and the same link still works on GitHub.
+* `archives` generates listing pages for the parent URLs, such as `/2026/` and `/2026/10/`, so trimming a URL leads to a list instead of a 404.
+Add `"day"` for `/2026/10/14/` pages too.
+* Two posts producing the same URL, such as the same slug on the same day, is a build error naming both files.
+* Other patterns work the same way: `+/{year}/{slug}/+`, `+/blog/{slug}/+` or `+/{category}/{slug}/+`.
+
 [#renames]
 === Renaming and moving pages
 
-When you rename or move a page, list its old paths in `:page-aliases:`:
+When you rename or move a page, list its old paths in `:page-aliases:`.
+An entry that starts with `/` is an old URL instead of an old path, which is what you need when a post's date or slug changes:
 
 [source,asciidoc]
 ----
@@ -372,9 +445,24 @@ When you rename or move a page, list its old paths in `:page-aliases:`:
 :page-aliases: setup.adoc, guide/getting-started.adoc
 ----
 
+[source,asciidoc]
+----
+= Launching Widget 2.0
+:page-pubdate: 2026-10-14
+:page-aliases: /2026/10/13/launching-widget/
+----
+
 * Visitors and search engines following the old URLs are redirected to the new one.
 * Xrefs that still use an old path keep working, so nothing else needs editing.
 * If two pages claim the same old path, or an alias matches a page that still exists, the build fails and names both pages.
+
+To catch a URL that changed without an alias, compare the site with what's currently published:
+
+[source,console]
+----
+$ asguard check --previous https://example.org/sitemap.xml
+content/blog/launch.adoc: warning: /2026/10/13/launching-widget/ was published before and now has no page or redirect
+----
 
 Redirects are written in the format your host understands, set with `redirect_facility`:
 
@@ -522,6 +610,18 @@ It's kept out of normal builds so they stay fast and reproducible.
 | Page aliases
 | Two pages claiming the same old path, or an alias that matches an existing page
 | Error
+
+| URLs
+| Two pages or aliases producing the same URL
+| Error
+
+| Publication dates
+| A post in a dated collection with no `:page-pubdate:` or dated file name, or a date that can't be read
+| Error
+
+| Vanished URLs
+| URLs in the published sitemap that nothing produces any more (`asguard check --previous` only)
+| Warning
 
 | Local files
 | Links to files that aren't in `static/`
@@ -676,8 +776,8 @@ Prefaces, appendices, glossaries, bibliographies and colophons each get their ow
 |===
 | Output | Source
 
-| `Article` / `TechArticle`
-| Title, authors, revision date, description or summary, keywords
+| `Article` / `TechArticle` / `BlogPosting`
+| Title, authors, publication date (`:page-pubdate:`), last-updated date (`revdate`), description or summary, keywords
 
 | `BreadcrumbList`
 | The page's place in the site's navigation
@@ -729,7 +829,7 @@ Site features use AsciiDoc's macro syntax:
 |===
 | Macro | Renders
 
-| `pagelist::blog[limit=5,sort=revdate]`
+| `pagelist::blog[limit=5,sort=pubdate]`
 | The latest pages in a collection
 
 | `children::[]`
@@ -882,6 +982,7 @@ redirect_facility = "static"  # or "netlify", "gitlab", "nginx", "httpd"
 robots = "allow"
 strict = true
 failure_level = "error"       # or "warn" or "none"
+timezone = "Europe/London"    # for publication dates that include a time
 # edit_url = "{web_url}/blob/{refname}/{path}"
 
 [keys]
@@ -895,8 +996,10 @@ icons = "font"
 
 [collections.blog]
 path = "blog"
-sort = "revdate"
+permalink = "/{year}/{month}/{day}/{slug}/"
+sort = "pubdate"
 feed = true
+archives = ["year", "month"]
 
 [authors."Ada Lovelace"]
 bio = "Maintainer of the Widget CLI."

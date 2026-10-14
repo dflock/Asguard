@@ -13,6 +13,7 @@
 > - New optional upstream ask P5 (report undefined attribute references), and counters are listed as unsupported.
 > - Rechecked against `acdc-parser` 0.11.0: the new adjustable total include budget, STEM notation and escaping changes, the documented fact that safe modes don't sanitise HTML (with a new opt-in passthrough policy), `toc2` deprecation warnings, and `--fail-on-warnings` naming for strict builds (since replaced by a single `--failure-level` setting).
 > - Ideas adopted from Antora (3.2.1): built-in site and page attributes (`site-gen-asguard`, `page-edit-url` and others), optional `nav.adoc` navigation files with `navtitle`, unlisted-page warnings, `page-aliases` with generated redirects, a URL style setting, start and 404 pages, `robots.txt`, "Edit this page" links, `site.keys`, theme asset overlays, validated links to local files, a single `--failure-level` setting with JSON logs, and Antora-style lifecycle events for the plugin layer. P5 is raised to recommended, since Antora warns on undefined attributes by default.
+> - Collections get permalink patterns (for example `/{year}/{month}/{day}/{slug}/` for a blog), driven by a new `page-pubdate` publication date. `revdate` keeps meaning "last updated", and collections sort by `page-pubdate`. Page aliases also accept old URLs, and `asguard check --previous` compares against the last published sitemap to catch URLs that disappeared without a redirect.
 >
 > The required upstream asks are still **P3 (macros as AST nodes)** and **H1 (render hooks)**. File and line references are to the acdc repository.
 
@@ -140,7 +141,7 @@ A Cargo workspace with three main crates:
 1. **Discover**: walk the content tree. Files prefixed with `_` or in a `partials/` directory are include-only and never become pages.
 2. **Parse**: parse in parallel with rayon, one `ParseResult` per page. Each parse uses the site include provider (section 3), which records that page's includes and enforces the sandbox.
 3. **Index**: build a site-wide registry from each document's `references`, `toc_entries`, header attributes (authors, revision, keywords, language, translation key, `navtitle`, `page-aliases`), summaries, index terms, bibliography entries, glossary terms, titled blocks with captions, lifecycle markers, external URLs and site macro nodes (P3). Store each page's include set in the include graph. Parse any `nav.adoc` navigation files into the navigation tree.
-4. **Resolve**: compute output URLs using the site's URL style, register page aliases, and validate cross-document xrefs, navigation entries and local file links against the registry.
+4. **Resolve**: compute output URLs from the URL style and any collection permalink pattern, register page aliases, and validate cross-document xrefs, navigation entries and local file links against the registry.
 5. **Render**: convert each unmodified AST with an embedded-mode `Processor` created per thread. The SSG's `RenderHooks` (backed by the registry) supplies URLs, link text, asset paths, macro output and template overrides. Then apply layout templates.
 6. **Emit**: write pages, plus feeds, the search index, the generated term index, redirects for page aliases and the start page, a 404 page, and (when the site URL is set) the sitemap and `robots.txt`.
 
@@ -178,7 +179,8 @@ The `= Title`, author line, revision line (version, date, remark) and `:attribut
 - **Standard keys first.** Map `:description:` and `:keywords:` directly to `<meta>` tags. Use `:keywords:` as the fallback for `:page-tags:`, so plain AsciiDoc files get tags without any SSG-specific attribute.
 - **Title and subtitle.** A doctitle with a subtitle (`= Main Title: Subtitle`) maps to the page title and subtitle, the `<title>` element and the Open Graph title.
 - **Authors.** The author line can hold several authors (`Ada Lovelace <ada@example.org>; Charles Babbage`). Each becomes a byline entry, an author taxonomy page and a feed `<author>`. Per-site author profiles (bio, avatar) live in site config, keyed by the author's name or email.
-- **Revision line.** `revdate` drives "last updated" displays and feed timestamps. `revnumber` labels versioned documentation. `revremark` becomes a short "what changed" note shown on the page and in feed entries. Set `SOURCE_DATE_EPOCH` for reproducible builds.
+- **Publication date.** `:page-pubdate:` is the date a page was first published (see "Collections and permalinks"). AsciiDoc has no standard attribute for this, and `revdate` can't serve both purposes without a typo fix changing a post's URL.
+- **Revision line.** `revdate` drives "last updated" displays and feed `<updated>` timestamps. `revnumber` labels versioned documentation. `revremark` becomes a short "what changed" note shown on the page and in feed entries. Set `SOURCE_DATE_EPOCH` for reproducible builds.
 - **Migrations.** Set `skip-front-matter` so acdc strips YAML front matter and stores it in the `front-matter` attribute. Parse it with serde. Content imported from older Asciidoctor sites may set the deprecated `toc2` attribute, which acdc now reports with a deprecation warning; replace it with `:toc: left`.
 
 ### Page summaries — *acdc today*
@@ -306,7 +308,7 @@ By default the site navigation follows the folder tree, ordered by `:page-nav-or
 
 **URL style.** `site.toml` chooses how page URLs end, with Antora's three styles: `indexify` (default; `guide/install/`), `html` (`guide/install.html`) or `drop` (`guide/install`, which needs web server support). `index.adoc` maps to its folder's URL in every style.
 
-**Page aliases.** When a page is renamed or moved, it claims its old path with `:page-aliases:` (a comma-separated list of source paths):
+**Page aliases.** When a page is renamed or moved, it claims its old path with `:page-aliases:` (a comma-separated list of source paths; an entry starting with `/` is an old URL instead, see "Collections and permalinks"):
 
 ```asciidoc
 = Installing the CLI
@@ -324,6 +326,48 @@ By default the site navigation follows the folder tree, ordered by `:page-nav-or
 - `start_page` in `site.toml` makes the site root redirect to another page when there is no top-level `index.adoc`.
 - A `404.html` is rendered from the theme's `404` layout. Its asset links are root-relative, because the web server serves it from whatever URL was missing.
 - The sitemap and `robots.txt` (`allow`, `disallow` or custom text) are written only when `site.toml` sets an absolute site URL.
+
+### Collections and permalinks — *SSG only*
+
+A collection is a folder of pages that are listed, sorted and fed together, such as a blog. By default its pages get ordinary folder-based URLs. A collection can instead set a **permalink pattern**:
+
+```toml
+[collections.blog]
+path = "blog"
+permalink = "/{year}/{month}/{day}/{slug}/"
+sort = "pubdate"
+feed = true
+archives = ["year", "month"]
+```
+
+```text
+content/blog/my-post.adoc   ->   /2026/10/14/my-post/
+```
+
+| Placeholder | Source |
+|---|---|
+| `{slug}` | `:page-slug:`, otherwise the file name without `.adoc` (and without a leading date, see below) |
+| `{year}`, `{month}`, `{day}` | The publication date, zero-padded |
+| `{collection}` | The collection's name |
+| `{<name>}` | Any other `page-<name>` attribute, slugified, such as `{category}` from `:page-category:` |
+
+The pattern ends in `/` for folder-style URLs; the site's URL style otherwise applies to the last segment.
+
+**Publication date.** Dated placeholders use, in order:
+
+1. `:page-pubdate:` in the header (`2026-10-14`, or a full date and time)
+2. a Jekyll-style date at the start of the file name (`2026-10-14-my-post.adoc`, which gives the slug `my-post`)
+3. neither: a build error for that page, because a dated URL can't be built without a date
+
+A date without a time is used as written. A date with a time is converted to the site's `timezone` before the day is taken, so a post published at 23:30 local time isn't filed under the next day in UTC. `revdate` is never used for URLs: it means "last updated", and collections sort by publication date (`sort = "pubdate"`).
+
+**Links stay source-based.** Authors still write `xref:blog/my-post.adoc[]`. The xref is validated against the source file and rendered with the permalink (through `resolve_xref`, or post-processing before H1), so the same file still links correctly on GitHub.
+
+**Collisions.** Two pages producing the same URL, from a permalink pattern, a folder path or an alias, is a build error that names both files.
+
+**Archive pages.** A pattern like `/{year}/{month}/{day}/{slug}/` implies parent URLs. `archives` generates listing pages for them (`/2026/`, `/2026/10/`, and with `"day"`, `/2026/10/14/`) from the collection's archive layout, so visitors who trim the URL find a list instead of a 404.
+
+**When a URL changes.** Changing a post's date or slug changes its URL. Page aliases cover this: an alias that starts with `/` is a URL rather than a source path, for example `:page-aliases: /2026/10/13/my-post/`. To catch a URL that changed without an alias, `asguard check --previous <sitemap>` reads the sitemap of the currently published site (a URL or a file) and reports every URL in it that no page, alias or redirect now produces. This keeps builds stateless: the published site is the record of what used to exist.
 
 ### "Edit this page" links — *SSG only*
 
@@ -470,7 +514,7 @@ Search engines and link previews read JSON-LD. Most of it can come from AsciiDoc
 
 | JSON-LD | Source |
 |---|---|
-| `Article` / `TechArticle` | Doctitle, authors, `revdate`, `:description:` or summary, `:keywords:` |
+| `Article` / `TechArticle` / `BlogPosting` | Doctitle, authors, `page-pubdate` (`datePublished`), `revdate` (`dateModified`), `:description:` or summary, `:keywords:` |
 | `BreadcrumbList` | The page's position in the directory tree and site navigation |
 | `FAQPage` | `[qanda]` description lists, which acdc already renders as `<dl class="qanda">` with `role="doc-qna"` |
 | `Book` and chapter pages | `:doctype: book` documents and their chunked chapters |
@@ -495,7 +539,7 @@ acdc parses CSV, DSV and PSV tables, including CSV pulled in via `include::`, so
 
 Instead of inventing shortcodes, use AsciiDoc's own block and inline macro syntax:
 
-- **Built-in site macros**, such as `pagelist::posts[limit=5,sort=revdate]`, `children::[]`, `related::[]` and `tags::[]`, implemented in Rust against the registry.
+- **Built-in site macros**, such as `pagelist::posts[limit=5,sort=pubdate]`, `children::[]`, `related::[]` and `tags::[]`, implemented in Rust against the registry.
 - **Template-backed macros**: a block macro named `related::` can map to `templates/macros/related.html`, receiving its target and attributes.
 
 Prefer AsciiDoc's built-in macros wherever one exists. Embeds are the usual case: `video::abc123[youtube]` and `video::123456[vimeo]` are standard AsciiDoc that acdc already renders, so a privacy-friendly embed is a `video` block override, not a new `youtube::` macro. Content then stays readable on GitHub and in Asciidoctor.
@@ -534,6 +578,9 @@ Every reference in a site is checked before anything is published. In one place:
 | Citations and glossary links | Same registry | Error |
 | Navigation files | Every xref in a `nav.adoc` | Error |
 | Page aliases | Duplicate aliases, or an alias that collides with a page | Error |
+| Output URLs | Two pages, aliases or redirects producing the same URL | Error |
+| Publication dates | A page in a dated permalink collection with no `page-pubdate` or dated file name, or an unparseable date | Error |
+| Vanished URLs | URLs in the previously published sitemap that nothing produces any more (`asguard check --previous`) | Warning, opt-in |
 | Links to local files | `link:` targets and image `link=` values that point at files in `static/` | Error |
 | Unlisted pages | Pages a folder's `nav.adoc` doesn't reach, unless marked `:page-unlisted:` | Warning |
 | Includes | Site include provider: missing, outside the sandbox, over the per-include limit, or over the page's total include budget | Error, except `opts=optional` |
@@ -657,7 +704,7 @@ Maintain H1 as a small patch on a fork of `acdc-converters-html` and rebase it r
 |---|---|---|---|
 | 0 | Spike | Content readiness, scale and theme checks (see "Phase 0 checks" in section 1); assert `ParseResult: Send`; build the site include provider (recording + sandbox) and check what else `Unsafe` mode enables; prototype H1 on a branch with two hooks (`resolve_xref`, one block override) to measure overhead and settle the API | Open the P3 issue; propose H1 with the prototype; file any content blockers as acdc issues |
 | 1 | Single-page MVP | Explicit parser and converter configuration, header-as-metadata (authors, revision, subtitle, keywords), page summaries, attribute cascade, `env-site` and the other built-in attributes, URL style, `--failure-level` and JSON logs, docinfo, embedded HTML conversion in layouts, default theme, highlighting with class CSS, site include provider, include budget setting | None |
-| 2 | Site model | Index pass, xref validation and `asguard check`, URL and link-text rewriting (post-processing until H1), sidebar TOC and section nav, collections and taxonomies, glossary and bibliography pages, lists of figures, tables and examples, structured data, localisation, passthrough policy, `--strict`, `nav.adoc` navigation files and unlisted-page warnings, page aliases and redirects, start and 404 pages, sitemap and `robots.txt`, "Edit this page" links | Contribute H1; P5 recommended |
+| 2 | Site model | Index pass, xref validation and `asguard check`, URL and link-text rewriting (post-processing until H1), sidebar TOC and section nav, collections and taxonomies, glossary and bibliography pages, lists of figures, tables and examples, structured data, localisation, collection permalink patterns with `page-pubdate` and archive pages, passthrough policy, `--strict`, `nav.adoc` navigation files and unlisted-page warnings, page aliases and redirects, start and 404 pages, sitemap and `robots.txt`, "Edit this page" links | Contribute H1; P5 recommended |
 | 3 | Includes and speed | Include graph from provider records, incremental builds, dev server with live reload and an in-memory overlay | None |
 | 4 | Rich features | Remove post-processing in favour of hooks, theme overrides and template data model, lifecycle badges and reports, cross-page citations, STEM as MathML, site-wide term index, book chunking, feeds, section- and example-level search index with deep links, opt-in external link checking | Needs H1 |
 | 5 | Extensibility | Built-in and template-backed site macros, then optionally a sandboxed plugin layer (WASM or Rhai) for macros and post-processors that can't be expressed as templates. Plugins hook into named build events modelled on Antora's generator events: `configLoaded`, `contentDiscovered`, `contentIndexed`, `navigationBuilt`, `pagesRendered`, `beforePublish` and `sitePublished` | Needs P3, H1 |
