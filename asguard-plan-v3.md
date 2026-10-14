@@ -13,7 +13,7 @@
 > - New optional upstream ask P5 (report undefined attribute references), and counters are listed as unsupported.
 > - Rechecked against `acdc-parser` 0.11.0: the new adjustable total include budget, STEM notation and escaping changes, the documented fact that safe modes don't sanitise HTML (with a new opt-in passthrough policy), `toc2` deprecation warnings, and `--fail-on-warnings` naming for strict builds (since replaced by a single `--failure-level` setting).
 > - Ideas adopted from Antora (3.2.1): built-in site and page attributes (`site-gen-asguard`, `page-edit-url` and others), optional `nav.adoc` navigation files with `navtitle`, unlisted-page warnings, `page-aliases` with generated redirects, a URL style setting, start and 404 pages, `robots.txt`, "Edit this page" links, `site.keys`, theme asset overlays, validated links to local files, a single `--failure-level` setting with JSON logs, and Antora-style lifecycle events for the plugin layer. P5 is raised to recommended, since Antora warns on undefined attributes by default.
-> - Collections get permalink patterns (for example `/{year}/{month}/{day}/{slug}/` for a blog), driven by a new `page-pubdate` publication date. `revdate` keeps meaning "last updated", and collections sort by `page-pubdate`. Page aliases also accept old URLs, and `asguard check --previous` compares against the last published sitemap to catch URLs that disappeared without a redirect.
+> - Collections get permalink patterns (for example `/{year}/{month}/{day}/{slug}/` for a blog), driven by a new `page-pubdate` publication date. `revdate` keeps meaning "last updated", and collections sort by `page-pubdate`. A `page-draftdate` records when a page was first drafted, completing the lifecycle with `page-pubdate` and `revdate`. Page aliases also accept old URLs, and `asguard check --previous` compares against the last published sitemap to catch URLs that disappeared without a redirect.
 >
 > The required upstream asks are still **P3 (macros as AST nodes)** and **H1 (render hooks)**. File and line references are to the acdc repository.
 
@@ -179,7 +179,15 @@ The `= Title`, author line, revision line (version, date, remark) and `:attribut
 - **Standard keys first.** Map `:description:` and `:keywords:` directly to `<meta>` tags. Use `:keywords:` as the fallback for `:page-tags:`, so plain AsciiDoc files get tags without any SSG-specific attribute.
 - **Title and subtitle.** A doctitle with a subtitle (`= Main Title: Subtitle`) maps to the page title and subtitle, the `<title>` element and the Open Graph title.
 - **Authors.** The author line can hold several authors (`Ada Lovelace <ada@example.org>; Charles Babbage`). Each becomes a byline entry, an author taxonomy page and a feed `<author>`. Per-site author profiles (bio, avatar) live in site config, keyed by the author's name or email.
-- **Publication date.** `:page-pubdate:` is the date a page was first published (see "Collections and permalinks"). AsciiDoc has no standard attribute for this, and `revdate` can't serve both purposes without a typo fix changing a post's URL.
+- **Lifecycle dates.** Three dates track a page from start to latest edit:
+
+  | Stage | Attribute | Used for |
+  |---|---|---|
+  | Drafted | `:page-draftdate:` | Metadata only: templates can show it ("drafted 2019, published 2023"), and it becomes `dateCreated` in structured data |
+  | Published | `:page-pubdate:` | Dated permalinks, collection order, feed `<published>` and `datePublished` (see "Collections and permalinks") |
+  | Last revised | `revdate` (standard AsciiDoc, from the revision line) | "Last updated" displays, feed `<updated>` and `dateModified` |
+
+  AsciiDoc has no standard attributes for the first two, and `revdate` can't serve as the publication date without a typo fix changing a post's URL. There is deliberately no `page-revdate`: `revdate` is already standard and shown by Asciidoctor, GitHub and editors. All three accept a date or a date and time, and are optional unless a dated permalink needs `page-pubdate`. Dates that are out of order (a draft date after the publication date, or a publication date after `revdate`) produce a warning.
 - **Revision line.** `revdate` drives "last updated" displays and feed `<updated>` timestamps. `revnumber` labels versioned documentation. `revremark` becomes a short "what changed" note shown on the page and in feed entries. Set `SOURCE_DATE_EPOCH` for reproducible builds.
 - **Migrations.** Set `skip-front-matter` so acdc strips YAML front matter and stores it in the `front-matter` attribute. Parse it with serde. Content imported from older Asciidoctor sites may set the deprecated `toc2` attribute, which acdc now reports with a deprecation warning; replace it with `:toc: left`.
 
@@ -359,7 +367,7 @@ The pattern ends in `/` for folder-style URLs; the site's URL style otherwise ap
 2. a Jekyll-style date at the start of the file name (`2026-10-14-my-post.adoc`, which gives the slug `my-post`)
 3. neither: a build error for that page, because a dated URL can't be built without a date
 
-A date without a time is used as written. A date with a time is converted to the site's `timezone` before the day is taken, so a post published at 23:30 local time isn't filed under the next day in UTC. `revdate` is never used for URLs: it means "last updated", and collections sort by publication date (`sort = "pubdate"`).
+A date without a time is used as written. A date with a time is converted to the site's `timezone` before the day is taken, so a post published at 23:30 local time isn't filed under the next day in UTC. `revdate` is never used for URLs: it means "last updated", and collections sort by publication date (`sort = "pubdate"`). `sort = "draftdate"` and `sort = "revdate"` are also available, for example for a "recently updated" list. `page-draftdate` never affects URLs.
 
 **Links stay source-based.** Authors still write `xref:blog/my-post.adoc[]`. The xref is validated against the source file and rendered with the permalink (through `resolve_xref`, or post-processing before H1), so the same file still links correctly on GitHub.
 
@@ -514,7 +522,7 @@ Search engines and link previews read JSON-LD. Most of it can come from AsciiDoc
 
 | JSON-LD | Source |
 |---|---|
-| `Article` / `TechArticle` / `BlogPosting` | Doctitle, authors, `page-pubdate` (`datePublished`), `revdate` (`dateModified`), `:description:` or summary, `:keywords:` |
+| `Article` / `TechArticle` / `BlogPosting` | Doctitle, authors, `page-draftdate` (`dateCreated`), `page-pubdate` (`datePublished`), `revdate` (`dateModified`), `:description:` or summary, `:keywords:` |
 | `BreadcrumbList` | The page's position in the directory tree and site navigation |
 | `FAQPage` | `[qanda]` description lists, which acdc already renders as `<dl class="qanda">` with `role="doc-qna"` |
 | `Book` and chapter pages | `:doctype: book` documents and their chunked chapters |
@@ -580,6 +588,7 @@ Every reference in a site is checked before anything is published. In one place:
 | Page aliases | Duplicate aliases, or an alias that collides with a page | Error |
 | Output URLs | Two pages, aliases or redirects producing the same URL | Error |
 | Publication dates | A page in a dated permalink collection with no `page-pubdate` or dated file name, or an unparseable date | Error |
+| Lifecycle date order | `page-draftdate` later than `page-pubdate`, or `page-pubdate` later than `revdate` | Warning |
 | Vanished URLs | URLs in the previously published sitemap that nothing produces any more (`asguard check --previous`) | Warning, opt-in |
 | Links to local files | `link:` targets and image `link=` values that point at files in `static/` | Error |
 | Unlisted pages | Pages a folder's `nav.adoc` doesn't reach, unless marked `:page-unlisted:` | Warning |

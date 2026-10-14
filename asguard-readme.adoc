@@ -158,6 +158,10 @@ v2.1, 2026-10-01: Added Windows instructions
 | Bylines, an author page per author, and feed `<author>` entries.
 Add bios and avatars in `site.toml`.
 
+| `:page-draftdate:`
+| The date you started writing the page.
+Templates can show it, and search engines get it as the creation date.
+
 | `:page-pubdate:`
 | The date the page was first published, used for dated URLs, sorting and feeds (see <<permalinks>>)
 
@@ -419,9 +423,38 @@ v1.1, 2026-10-20: Fixed a typo
 If a post has no `:page-pubdate:`, a date at the start of the file name works too: `2026-10-14-my-post.adoc` is published on 14 October 2026 with the slug `my-post`.
 A post with neither is a build error.
 
-`:page-pubdate:` and `revdate` mean different things.
-The publication date decides the URL and the order of posts; `revdate` is when the post was last updated.
+A page can record its whole life in three dates:
+
+[source,asciidoc]
+----
+= Launching Widget 2.0
+Ada Lovelace
+v1.1, 2026-10-20: Fixed a typo
+:page-draftdate: 2026-09-30
+:page-pubdate: 2026-10-14
+----
+
+[cols="1,1,2"]
+|===
+| Date | Attribute | Decides
+
+| Drafted
+| `:page-draftdate:`
+| Nothing; it's there for templates and search engines
+
+| Published
+| `:page-pubdate:`
+| The URL and the order of posts
+
+| Last updated
+| `revdate`, in the revision line
+| "Last updated" displays and the feed's updated date
+|===
+
 Fixing a typo and bumping `revdate` never moves a post.
+`revdate` is standard AsciiDoc, so it also shows up on GitHub and in Asciidoctor.
+If the dates are out of order, such as a draft date after the publication date, you get a warning.
+Collections sort by `pubdate` by default; set `sort = "revdate"` for a "recently updated" list, or `sort = "draftdate"`.
 If `:page-pubdate:` includes a time, the `timezone` in `site.toml` decides which day it falls on.
 
 Other details:
@@ -619,6 +652,10 @@ It's kept out of normal builds so they stay fast and reproducible.
 | A post in a dated collection with no `:page-pubdate:` or dated file name, or a date that can't be read
 | Error
 
+| Date order
+| A draft date after the publication date, or a publication date after `revdate`
+| Warning
+
 | Vanished URLs
 | URLs in the published sitemap that nothing produces any more (`asguard check --previous` only)
 | Warning
@@ -777,7 +814,7 @@ Prefaces, appendices, glossaries, bibliographies and colophons each get their ow
 | Output | Source
 
 | `Article` / `TechArticle` / `BlogPosting`
-| Title, authors, publication date (`:page-pubdate:`), last-updated date (`revdate`), description or summary, keywords
+| Title, authors, draft, publication and last-updated dates (`:page-draftdate:`, `:page-pubdate:`, `revdate`), description or summary, keywords
 
 | `BreadcrumbList`
 | The page's place in the site's navigation
