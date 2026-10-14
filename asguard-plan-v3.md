@@ -1,4 +1,4 @@
-# AsciiDoc-Native Static Site Generator in Rust: High-Level Plan (v3)
+# Asguard: AsciiDoc-Native Static Site Generator in Rust, High-Level Plan (v3)
 
 > **What changed from v2.** This plan has been rechecked against acdc at `acdc-parser` 0.11.0 and the unreleased changes after it.
 >
@@ -11,7 +11,8 @@
 > - The Guiding Idea adds "blocks and roles as semantic metadata" and two principles: content stays portable AsciiDoc, and the build is a validator.
 > - Section 3 makes more use of standard AsciiDoc: richer header metadata (authors, revision, subtitle, keywords), page summaries, the `env-*` convention, `xrefstyle`/`reftext` across pages, a site-wide bibliography and glossary, titled blocks as indexable content, lifecycle roles, structured data, localisation through label attributes, docinfo, opt-in external link checking, and a consolidated validation table. The `youtube::` example is replaced, since `video::id[youtube]` is already standard AsciiDoc.
 > - New optional upstream ask P5 (report undefined attribute references), and counters are listed as unsupported.
-> - Rechecked against `acdc-parser` 0.11.0: the new adjustable total include budget, STEM notation and escaping changes, the documented fact that safe modes don't sanitise HTML (with a new opt-in passthrough policy), `toc2` deprecation warnings, and `--fail-on-warnings` naming for strict builds.
+> - Rechecked against `acdc-parser` 0.11.0: the new adjustable total include budget, STEM notation and escaping changes, the documented fact that safe modes don't sanitise HTML (with a new opt-in passthrough policy), `toc2` deprecation warnings, and `--fail-on-warnings` naming for strict builds (since replaced by a single `--failure-level` setting).
+> - Ideas adopted from Antora (3.2.1): built-in site and page attributes (`site-gen-asguard`, `page-edit-url` and others), optional `nav.adoc` navigation files with `navtitle`, unlisted-page warnings, `page-aliases` with generated redirects, a URL style setting, start and 404 pages, `robots.txt`, "Edit this page" links, `site.keys`, theme asset overlays, validated links to local files, a single `--failure-level` setting with JSON logs, and Antora-style lifecycle events for the plugin layer. P5 is raised to recommended, since Antora warns on undefined attributes by default.
 >
 > The required upstream asks are still **P3 (macros as AST nodes)** and **H1 (render hooks)**. File and line references are to the acdc repository.
 
@@ -107,7 +108,7 @@ The integration with acdc follows the same idea: **the parser describes the docu
 | **H1** | html | `RenderHooks`: per-node overrides with default fallback, plus link, asset and index-anchor resolvers, and subtree rendering (section 4) | **Needed** | Xref URLs and text, asset paths, theme overrides, macro rendering, MathML, site-wide term index, book chunking |
 | P2 | parser | Separate the built-in include boundary from the base directory, and resolve symlinks | Optional | Lets the SSG use built-in Safe/Server confinement instead of its own provider |
 | P4 | core, html | Publish `acdc-converters-core` and `acdc-converters-html` | Optional | Stable dependency |
-| P5 | parser | Report undefined attribute references as located warnings, honouring `attribute-missing=warn` | Optional | Undefined-attribute validation without an SSG lint pass |
+| P5 | parser | Report undefined attribute references as located warnings, honouring `attribute-missing=warn` | **Recommended** | Undefined-attribute validation without an SSG lint pass. Antora sets `attribute-missing=warn` by default, so AsciiDoc site authors expect this |
 | ~~P1~~ | parser | ~~Public include list~~ | **Not needed** | Done in the SSG with a recording include provider |
 
 H1 is the one design discussion to hold with the acdc maintainers, and it should be raised in phase 0 along with P3.
@@ -138,10 +139,10 @@ A Cargo workspace with three main crates:
 
 1. **Discover**: walk the content tree. Files prefixed with `_` or in a `partials/` directory are include-only and never become pages.
 2. **Parse**: parse in parallel with rayon, one `ParseResult` per page. Each parse uses the site include provider (section 3), which records that page's includes and enforces the sandbox.
-3. **Index**: build a site-wide registry from each document's `references`, `toc_entries`, header attributes (authors, revision, keywords, language, translation key), summaries, index terms, bibliography entries, glossary terms, titled blocks with captions, lifecycle markers, external URLs and site macro nodes (P3). Store each page's include set in the include graph.
-4. **Resolve**: validate cross-document xrefs against the registry and compute output URLs.
+3. **Index**: build a site-wide registry from each document's `references`, `toc_entries`, header attributes (authors, revision, keywords, language, translation key, `navtitle`, `page-aliases`), summaries, index terms, bibliography entries, glossary terms, titled blocks with captions, lifecycle markers, external URLs and site macro nodes (P3). Store each page's include set in the include graph. Parse any `nav.adoc` navigation files into the navigation tree.
+4. **Resolve**: compute output URLs using the site's URL style, register page aliases, and validate cross-document xrefs, navigation entries and local file links against the registry.
 5. **Render**: convert each unmodified AST with an embedded-mode `Processor` created per thread. The SSG's `RenderHooks` (backed by the registry) supplies URLs, link text, asset paths, macro output and template overrides. Then apply layout templates.
-6. **Emit**: write pages, plus feeds, sitemap, search index and the generated term index.
+6. **Emit**: write pages, plus feeds, the search index, the generated term index, redirects for page aliases and the start page, a 404 page, and (when the site URL is set) the sitemap and `robots.txt`.
 
 Separating indexing from rendering is the key decision. Every page can know about every other page's titles, anchors and attributes before any HTML is written. With hooks, step 5 reads the registry; it never modifies documents.
 
@@ -153,7 +154,7 @@ Every parse and conversion uses explicit settings, because the library defaults 
 |---|---|---|
 | Parser safe mode | `Unsafe`, with the site include provider | The provider enforces the sandbox (section 3). Without the provider, use `Safe` or `Server` |
 | Converter safe mode | Same as the parser | Library converter options also default to `Secure`, which disables docinfo |
-| `with_attributes` | `env=site`, `env-site`, `experimental`, `skip-front-matter` (when migrating), CLI `-a` values, profile attributes | Values the document cannot override |
+| `with_attributes` | `env=site`, `env-site`, `site-gen=asguard`, `site-gen-asguard`, `site-title`, `site-url`, the per-page built-in attributes (see "Built-in site and page attributes" in section 3), `experimental`, `skip-front-matter` (when migrating), CLI `-a` values, profile attributes | Values the document cannot override |
 | `with_defaults` | Site config, language label attributes, per-directory `_attributes.adoc`, `highlight-css`, `highlight-style`, `source-highlighter`, `docinfo`, `docinfodir` | Values the document can override |
 | `allow-uri-read` | Only when remote includes are enabled in the site config | A document cannot grant itself this permission |
 | `with_max_total_include_bytes` | From `site.toml`, defaulting to acdc's 64 MiB | Pages built from many large or repeated includes can need more; documents cannot raise it |
@@ -247,7 +248,7 @@ impl IncludeSourceProvider for SiteIncludes {
 
 `ifdef` / `ifndef` / `ifeval` combined with caller attributes give you environments for free, resolved by acdc's preprocessor. For example, `--profile draft` sets `draft`, and content wrapped in `ifdef::draft[]` only appears in preview builds. The same mechanism handles product variants or editions from one source tree. Pages are rebuilt when the profile changes, because profile attributes are part of every page's build key.
 
-**The `env-*` convention.** The SSG always sets `env=site` and `env-site`, following the convention Antora (`env-antora`) and GitHub (`env-github`) use. Authors can then write content that adapts to where it is read:
+**The `env-*` convention.** The SSG always sets `env=site` and `env-site`, the same attributes Antora sets, alongside GitHub's `env-github`. Content already written for Antora's site environment therefore works unchanged. `site-gen-asguard` is also set, for the rare content that must target Asguard specifically (Antora sets `site-gen-antora`). Authors can then write content that adapts to where it is read:
 
 ```asciidoc
 ifdef::env-site[]
@@ -260,12 +261,73 @@ endif::[]
 
 This is what keeps content portable (see the Guiding Idea): site-only features sit behind `env-site`, and the same file still reads well on GitHub or in an editor preview.
 
+### Built-in site and page attributes — *SSG only*
+
+Like Antora's intrinsic attributes, the SSG passes information about the site and the current page into every parse, so content, conditionals and templates can use it. They are read-only (set through `with_attributes`):
+
+| Attribute | Value |
+|---|---|
+| `env`, `env-site` | `site`, set, as in Antora |
+| `site-gen`, `site-gen-asguard` | `asguard`, set |
+| `site-title`, `site-url` | From `site.toml` |
+| `page-relative-src-path` | The page's path relative to the content root |
+| `page-url` | The page's published URL |
+| `page-edit-url` | The "Edit this page" URL, when configured |
+| `page-origin-url`, `page-origin-refname` | The repository URL and branch, when the site is a git checkout |
+
+The SSG never lets a document override them. Custom page attributes keep the `page-` prefix in the source and appear to templates without it (`:page-layout:` becomes `page.attributes.layout`), as in Antora's template model.
+
 ### Native TOC and section machinery — *acdc today*
 
 - acdc already handles `:toc:` placements (`left`, `right`, `preamble`, `macro`), `:toclevels:`, `:sectnums:`, `:sectanchors:` and `:sectlinks:`.
 - Expose `Document::toc_entries` to templates as structured data, so a layout can place the TOC in a sticky sidebar. `TocEntry::kind` identifies special sections (appendix, glossary and so on), and `TocEntry::number()` gives the assigned number. When the layout owns the TOC, unset `toc` for the converter to avoid rendering it twice.
 - Generated section IDs (`idprefix`, `idseparator`) give stable deep links across the site. Repeated headings get unique IDs.
 - Discrete headings (`[discrete]`) are excluded from navigation, which gives authors a standard way to add headings that don't appear in the sidebar.
+
+### Navigation files — *acdc today + SSG only*
+
+By default the site navigation follows the folder tree, ordered by `:page-nav-order:` and then title. A folder can instead define its navigation explicitly in a `nav.adoc`, following Antora's format: an ordinary AsciiDoc unordered list (up to five levels) of xrefs, external links and plain text, with optional list titles:
+
+```asciidoc
+.Getting started
+* xref:index.adoc[]
+** xref:install.adoc[]
+** xref:install.adoc#prereqs[Prerequisites]
+* https://github.com/example/widget[Source code]
+```
+
+- Every xref in a navigation file is validated like any other.
+- An xref with empty link text uses the target page's `navtitle`, falling back to `reftext` and then the page title (Antora's fallback chain). `:navtitle:` lets a long page title have a short sidebar entry. Unlike Antora, an xref to a section (`#prereqs`) with empty text uses that section's title rather than requiring explicit text.
+- Navigation files can include partials, so large menus can be split up.
+- **Unlisted pages.** When a folder has a `nav.adoc`, any page in it that the navigation doesn't reach produces a warning. `:page-unlisted:` marks a page as deliberately unlisted (still published and linkable, but not in the menu).
+- Breadcrumbs and previous/next links follow the navigation tree.
+
+### URLs, redirects and page aliases — *SSG only*
+
+**URL style.** `site.toml` chooses how page URLs end, with Antora's three styles: `indexify` (default; `guide/install/`), `html` (`guide/install.html`) or `drop` (`guide/install`, which needs web server support). `index.adoc` maps to its folder's URL in every style.
+
+**Page aliases.** When a page is renamed or moved, it claims its old path with `:page-aliases:` (a comma-separated list of source paths):
+
+```asciidoc
+= Installing the CLI
+:page-aliases: setup.adoc, guide/getting-started.adoc
+```
+
+- The SSG generates a redirect from each old URL to the page's current URL.
+- An xref to an old path still resolves to the new page, so a rename never breaks links inside the site or links into it from elsewhere.
+- Two pages claiming the same alias, or an alias that collides with an existing page, is a build error.
+
+**Redirect output.** Redirects use the format the host understands, chosen with `redirect_facility`: `static` (default; a meta-refresh HTML page at the old URL), `netlify`, `gitlab` (both `_redirects`), `nginx` (`rewrite.conf`) or `httpd` (`.htaccess`). Nothing is written when the site has no redirects.
+
+**Start, 404 and crawler files.**
+
+- `start_page` in `site.toml` makes the site root redirect to another page when there is no top-level `index.adoc`.
+- A `404.html` is rendered from the theme's `404` layout. Its asset links are root-relative, because the web server serves it from whatever URL was missing.
+- The sitemap and `robots.txt` (`allow`, `disallow` or custom text) are written only when `site.toml` sets an absolute site URL.
+
+### "Edit this page" links — *SSG only*
+
+When the content is a git checkout, the SSG derives an edit URL for each page from the remote (GitHub, GitLab, Codeberg/Forgejo and Bitbucket patterns are built in), exposed as `page-edit-url`. `edit_url` in `site.toml` overrides the pattern with Antora's placeholders: `{web_url}`, `{refname}`, `{refhash}` and `{path}`. During `serve`, the link points at the local file instead.
 
 ### Cross-document xrefs with build-time validation — *acdc today (validation), H1 (rendering)*
 
@@ -375,6 +437,8 @@ The most specific variant wins. Variants come from the block style or admonition
 
 The SSG builds this lookup table once per build. Template changes in the dev server reload only that table and the pages that use the affected node types.
 
+The same lookup order applies to layouts, template partials and theme assets (CSS, scripts, fonts, images), like Antora's "supplemental UI": a site can replace one file, such as the favicon or the stylesheet, without copying or forking the theme.
+
 **What a template receives.**
 
 | Variable | Contents |
@@ -383,7 +447,7 @@ The SSG builds this lookup table once per build. Template changes in the dev ser
 | `content` | The node's children rendered through the normal pipeline, with hooks still applied, from `HookContext::render_children` |
 | `default` | acdc's own HTML for this node, from `HookContext::render_default`, so a template can wrap or decorate it rather than rewrite it |
 | `page` | The current page's metadata (title, URL, `:page-*:` attributes) |
-| `site` | Read-only access to the registry, for example to link a term or section elsewhere on the site |
+| `site` | Read-only access to the registry, for example to link a term or section elsewhere on the site, plus `site.keys`: account identifiers from `site.toml` (analytics, search, site verification) for theme features, as in Antora |
 
 A template that only adds a wrapper is a single line:
 
@@ -458,7 +522,7 @@ Docinfo is disabled in Secure mode, which is one more reason the SSG sets its sa
 
 ### External link checking — *acdc today + SSG only, opt-in*
 
-`link:` macros, autolinks and `mailto:` are AST nodes, so the index pass can collect every external URL with its source location. `site check --external` checks them with a per-URL cache and rate limits per host, and reports failures at file and line. It stays out of the normal build, because the network makes builds slow and non-reproducible. `window=_blank` and roles such as `role=external` keep controlling rendering as usual.
+`link:` macros, autolinks and `mailto:` are AST nodes, so the index pass can collect every external URL with its source location. `asguard check --external` checks them with a per-URL cache and rate limits per host, and reports failures at file and line. It stays out of the normal build, because the network makes builds slow and non-reproducible. `window=_blank` and roles such as `role=external` keep controlling rendering as usual.
 
 ### The build as a validator — *acdc today, SSG only, P5*
 
@@ -468,19 +532,25 @@ Every reference in a site is checked before anything is published. In one place:
 |---|---|---|
 | Xrefs to pages, sections, blocks and anchors | Registry lookup in the index pass | Error |
 | Citations and glossary links | Same registry | Error |
+| Navigation files | Every xref in a `nav.adoc` | Error |
+| Page aliases | Duplicate aliases, or an alias that collides with a page | Error |
+| Links to local files | `link:` targets and image `link=` values that point at files in `static/` | Error |
+| Unlisted pages | Pages a folder's `nav.adoc` doesn't reach, unless marked `:page-unlisted:` | Warning |
 | Includes | Site include provider: missing, outside the sandbox, over the per-include limit, or over the page's total include budget | Error, except `opts=optional` |
 | Passthrough content | `pass:[]` macros and passthrough blocks, when the site's passthrough policy is `deny` | Error |
 | Site macros | Known macro names and required attributes (needs P3) | Error |
 | Lifecycle markers | Declared roles and attributes | Warning |
 | Content acdc had to recover | `ParseResult::source_recovery()` | Error in strict builds |
-| Any other parser or converter warning (such as a deprecated `toc2`) | acdc's structured warnings | Error with `--fail-on-warnings` |
+| Any other parser or converter warning (such as a deprecated `toc2`) | acdc's structured warnings | Warning |
 | Undefined attribute references | `{typo-name}` (needs P5; until then, an SSG lint pass over text nodes) | Error in strict builds |
 | Recommended practices | `acdc-lint` (a workspace crate; git dependency) | Warning |
-| External links | `site check --external` | Warning, opt-in |
+| External links | `asguard check --external` | Warning, opt-in |
 
-All of them report through the same miette path with file, line and include chain. `site check` runs every check without writing output, so it fits in CI and pre-commit hooks.
+All of them report through the same miette path with file, line and include chain. `asguard check` runs every check without writing output, so it fits in CI and pre-commit hooks.
 
-The failure options match acdc-cli's: `--strict` turns recovered content and undefined attribute references into errors, and `--fail-on-warnings` exits with an error on any warning while still writing the output, like acdc's `convert --fail-on-warnings` and Asciidoctor's `--failure-level WARN`.
+**Failure level.** One setting decides when a build fails, as in Antora (`runtime.log.failure_level`) and Asciidoctor (`--failure-level`): `--failure-level` or `failure_level` in `site.toml` takes `error` (default), `warn` or `none`. At `warn`, any warning gives a non-zero exit status, like acdc's `convert --fail-on-warnings`. The output is still written either way, so it can be inspected. `--strict` is separate: it promotes recovered content and undefined attribute references from warnings to errors.
+
+**Log format.** `--log-format pretty` (default) prints miette diagnostics; `--log-format json` prints one JSON object per diagnostic (severity, message, file, line, column, include chain) so CI systems can annotate pull requests.
 
 ### Passthrough policy — *SSG only*
 
@@ -577,7 +647,7 @@ Maintain H1 as a small patch on a fork of `acdc-converters-html` and rebase it r
 - Gate optional heavy features (remote includes, diagram rendering) behind Cargo features, and forward acdc's `highlighting` feature.
 - Depend on `acdc-parser` from crates.io, and on the converter crates through a pinned git revision until P4. Run a compatibility build in CI against acdc `main`, because the parser API still has breaking releases (0.10.0 was one; 0.11.0 added a new error variant and option).
 - **Dev server**: axum plus `notify`, with WebSocket live reload driven by the include graph. The site include provider can serve an in-memory overlay, so preview builds can parse generated or unsaved content.
-- **Error reporting**: use miette with acdc's located `Warning`s and `ParseResult::source_location`, which trace through include chains. Warnings from the include provider and from hooks go through the same path. Treat `ParseResult::source_recovery()` (content acdc dropped or recovered) as a build error in strict builds, and map `IncludeSourceTooLarge`, `IncludeSelectionTooComplex` and `IncludeExpansionTooLarge` to clear messages that suggest `tag=` or `lines=`, and, for the total budget, name the `site.toml` key that raises it. acdc now reports include diagnostics at the column in the original file, even for re-indented includes, so these errors point at the exact source position. Read warnings from the parse result, not from logs: acdc's tracing output no longer contains document text, paths or URLs.
+- **Error reporting**: use miette with acdc's located `Warning`s and `ParseResult::source_location`, which trace through include chains. Warnings from the include provider and from hooks go through the same path. Treat `ParseResult::source_recovery()` (content acdc dropped or recovered) as a build error in strict builds, and map `IncludeSourceTooLarge`, `IncludeSelectionTooComplex` and `IncludeExpansionTooLarge` to clear messages that suggest `tag=` or `lines=`, and, for the total budget, name the `site.toml` key that raises it. acdc now reports include diagnostics at the column in the original file, even for re-indented includes, so these errors point at the exact source position. Read warnings from the parse result, not from logs: acdc's tracing output no longer contains document text, paths or URLs. All diagnostics also have a JSON form (see "Failure level" and "Log format" in section 3).
 
 ---
 
@@ -586,10 +656,10 @@ Maintain H1 as a small patch on a fork of `acdc-converters-html` and rebase it r
 | Phase | Focus | Contents | Upstream |
 |---|---|---|---|
 | 0 | Spike | Content readiness, scale and theme checks (see "Phase 0 checks" in section 1); assert `ParseResult: Send`; build the site include provider (recording + sandbox) and check what else `Unsafe` mode enables; prototype H1 on a branch with two hooks (`resolve_xref`, one block override) to measure overhead and settle the API | Open the P3 issue; propose H1 with the prototype; file any content blockers as acdc issues |
-| 1 | Single-page MVP | Explicit parser and converter configuration, header-as-metadata (authors, revision, subtitle, keywords), page summaries, attribute cascade, `env-site`, docinfo, embedded HTML conversion in layouts, default theme, highlighting with class CSS, site include provider, include budget setting | None |
-| 2 | Site model | Index pass, xref validation and `site check`, URL and link-text rewriting (post-processing until H1), sidebar TOC and section nav, collections and taxonomies, glossary and bibliography pages, lists of figures, tables and examples, structured data, localisation, passthrough policy, `--strict` and `--fail-on-warnings` | Contribute H1; optionally P5 |
+| 1 | Single-page MVP | Explicit parser and converter configuration, header-as-metadata (authors, revision, subtitle, keywords), page summaries, attribute cascade, `env-site` and the other built-in attributes, URL style, `--failure-level` and JSON logs, docinfo, embedded HTML conversion in layouts, default theme, highlighting with class CSS, site include provider, include budget setting | None |
+| 2 | Site model | Index pass, xref validation and `asguard check`, URL and link-text rewriting (post-processing until H1), sidebar TOC and section nav, collections and taxonomies, glossary and bibliography pages, lists of figures, tables and examples, structured data, localisation, passthrough policy, `--strict`, `nav.adoc` navigation files and unlisted-page warnings, page aliases and redirects, start and 404 pages, sitemap and `robots.txt`, "Edit this page" links | Contribute H1; P5 recommended |
 | 3 | Includes and speed | Include graph from provider records, incremental builds, dev server with live reload and an in-memory overlay | None |
 | 4 | Rich features | Remove post-processing in favour of hooks, theme overrides and template data model, lifecycle badges and reports, cross-page citations, STEM as MathML, site-wide term index, book chunking, feeds, section- and example-level search index with deep links, opt-in external link checking | Needs H1 |
-| 5 | Extensibility | Built-in and template-backed site macros, then optionally a sandboxed plugin layer (WASM or Rhai) for macros and post-processors that can't be expressed as templates | Needs P3, H1 |
+| 5 | Extensibility | Built-in and template-backed site macros, then optionally a sandboxed plugin layer (WASM or Rhai) for macros and post-processors that can't be expressed as templates. Plugins hook into named build events modelled on Antora's generator events: `configLoaded`, `contentDiscovered`, `contentIndexed`, `navigationBuilt`, `pagesRendered`, `beforePublish` and `sitePublished` | Needs P3, H1 |
 
 Phases 1 to 3 now need no upstream changes. The most distinctive pieces, the ones Markdown SSGs can't easily copy, are Phase 2's validated reference graph (xrefs, citations, glossary terms and titled blocks) and Phase 4's term index and book chunking. Validation, the glossary, the bibliography and the lists of figures all work with acdc as it is today, so they make a good early demonstration. The term index and chunking both depend on H1, which makes the phase 0 prototype the most important early conversation with the acdc maintainers.

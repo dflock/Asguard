@@ -1,5 +1,5 @@
-= The asg Site Generator
-:project: asg
+= Asguard: an AsciiDoc Site Generator
+:project: Asguard
 :toc: macro
 :toclevels: 2
 :icons: font
@@ -61,7 +61,7 @@ Download a binary for your platform from the releases page, or build from source
 
 [source,console]
 ----
-$ cargo install asg
+$ cargo install asguard
 ----
 
 Linux binaries are statically linked against musl and run on any distribution.
@@ -70,9 +70,9 @@ Linux binaries are statically linked against musl and run on any distribution.
 
 [source,console]
 ----
-$ asg new my-site
+$ asguard new my-site
 $ cd my-site
-$ asg serve
+$ asguard serve
 Serving on http://localhost:8080 (live reload enabled)
 ----
 
@@ -81,7 +81,7 @@ When you're ready to publish:
 
 [source,console]
 ----
-$ asg build
+$ asguard build
 Built 214 pages in 0.8s → public/
 ----
 
@@ -92,14 +92,14 @@ Upload it to any static host.
 
 [source,console]
 ----
-$ asg check
+$ asguard check
 content/guide/install.adoc:42:7: error: xref target not found: setup.adoc#prereqs
   included from content/guide/index.adoc:12
 content/blog/2026-10-launch.adoc:8: warning: unknown lifecycle role "depricated"
 2 problems (1 error, 1 warning)
 ----
 
-`asg check` runs every validation without writing output, so it fits in CI and pre-commit hooks.
+`asguard check` runs every validation without writing output, so it fits in CI and pre-commit hooks.
 
 == A site at a glance
 
@@ -112,6 +112,7 @@ my-site/
 │   ├── _attributes.adoc # attribute defaults for this folder and below
 │   ├── guide/
 │   │   ├── _attributes.adoc
+│   │   ├── nav.adoc     # optional hand-ordered navigation for this folder
 │   │   ├── index.adoc
 │   │   └── install.adoc
 │   ├── blog/
@@ -124,9 +125,9 @@ my-site/
 └── themes/              # installed themes (optional)
 ----
 
-Files whose names start with `_`, and everything in `partials/`, are include-only.
+Files whose names start with `_`, everything in `partials/`, and `nav.adoc` navigation files are not pages.
 Every other `.adoc` file under `content/` becomes a page.
-`content/guide/install.adoc` is published as `/guide/install/`.
+`content/guide/install.adoc` is published as `/guide/install/` (see <<urls>> for other URL styles).
 
 == Writing pages
 
@@ -168,9 +169,16 @@ Add bios and avatars in `site.toml`.
 | `:keywords:`
 | `<meta name="keywords">`, and the page's tags unless `:page-tags:` is set
 
+| `:navtitle:`
+| A shorter title for menus and breadcrumbs.
+Without it, menus use `reftext`, then the page title.
+
+| `:page-aliases:`
+| Old paths this page used to have, so links to them keep working (see <<renames>>)
+
 | `:page-*:` attributes
 | Settings that only matter to {project}, such as `:page-layout:`, `:page-tags:` and `:page-draft:`.
-Templates can read any `page-*` attribute.
+Templates can read any `page-*` attribute, without the `page-` prefix: `:page-layout:` is `page.attributes.layout`.
 |===
 
 Page metadata belongs in the header.
@@ -241,7 +249,8 @@ When a partial changes, or an optional file appears, only the pages that use it 
 
 === Content that adapts to where it's read
 
-{project} always sets the `env-site` attribute, following the same convention as Antora (`env-antora`) and GitHub (`env-github`).
+{project} always sets the `env-site` attribute, the same one Antora sets, alongside GitHub's `env-github`.
+Content already written for Antora's site environment works unchanged.
 Put site-only features behind it, and the same file still reads well everywhere else:
 
 [source,asciidoc]
@@ -253,6 +262,34 @@ pagelist::guides[limit=5]
 See the link:guides/[guides folder].
 \endif::[]
 ----
+
+=== Built-in attributes
+
+{project} sets these attributes on every page.
+Use them in content, conditionals and templates; pages can't change them.
+
+[cols="1,2"]
+|===
+| Attribute | Value
+
+| `env`, `env-site`
+| `site`; also set by Antora, so shared content behaves the same
+
+| `site-gen`, `site-gen-asguard`
+| `asguard`, for the rare content that must target {project} specifically
+
+| `site-title`, `site-url`
+| From `site.toml`
+
+| `page-url`
+| The page's published URL
+
+| `page-relative-src-path`
+| The page's source path, relative to `content/`
+
+| `page-edit-url`
+| The "Edit this page" link (see <<edit-links>>)
+|===
 
 === Build profiles
 
@@ -269,12 +306,114 @@ attributes = { edition = "enterprise" }
 
 [source,console]
 ----
-$ asg serve --profile draft
-$ asg build --profile enterprise
+$ asguard serve --profile draft
+$ asguard build --profile enterprise
 ----
 
 Content wrapped in `\ifdef::draft[]` appears only in preview builds.
 The same mechanism produces product editions or variants from one source tree.
+
+== Navigation
+
+By default, the sidebar follows the folder tree, ordered by `:page-nav-order:` and then title.
+
+To order a folder's menu by hand, add a `nav.adoc` to it.
+It's an ordinary AsciiDoc list, in the same format Antora uses:
+
+[source,asciidoc]
+.content/guide/nav.adoc
+----
+.Getting started
+* xref:index.adoc[]
+** xref:install.adoc[]
+** xref:install.adoc#prereqs[]
+* https://github.com/example/widget[Source code]
+----
+
+* Every xref in a navigation file is checked.
+* Empty link text is filled in from the target's `navtitle`, `reftext` or title.
+For a section link such as `#prereqs`, the section's title is used.
+* Navigation files can include partials, so large menus can be split up.
+* When a folder has a `nav.adoc`, any page in it that the menu doesn't reach produces a warning.
+Mark a page that's deliberately left out with `:page-unlisted:`.
+* Breadcrumbs and previous and next links follow the menu.
+
+[#urls]
+== URLs and redirects
+
+=== URL style
+
+Choose how page URLs end in `site.toml`:
+
+[cols="1,2"]
+|===
+| `url_style` | `content/guide/install.adoc` is published at
+
+| `indexify` (default)
+| `/guide/install/`
+
+| `html`
+| `/guide/install.html`
+
+| `drop`
+| `/guide/install` (your web server must map this to the file)
+|===
+
+An `index.adoc` page is always published at its folder's URL.
+
+[#renames]
+=== Renaming and moving pages
+
+When you rename or move a page, list its old paths in `:page-aliases:`:
+
+[source,asciidoc]
+----
+= Installing the CLI
+:page-aliases: setup.adoc, guide/getting-started.adoc
+----
+
+* Visitors and search engines following the old URLs are redirected to the new one.
+* Xrefs that still use an old path keep working, so nothing else needs editing.
+* If two pages claim the same old path, or an alias matches a page that still exists, the build fails and names both pages.
+
+Redirects are written in the format your host understands, set with `redirect_facility`:
+
+[cols="1,2"]
+|===
+| Value | Output
+
+| `static` (default)
+| A small HTML page at each old URL that sends the browser on
+
+| `netlify`, `gitlab`
+| A `_redirects` file
+
+| `nginx`
+| A `rewrite.conf` file to include in your nginx configuration
+
+| `httpd`
+| An `.htaccess` file
+|===
+
+=== Start page, 404 page and crawlers
+
+* With no top-level `index.adoc`, set `start_page` in `site.toml` and the site root redirects there.
+* A `404.html` is generated from the theme's 404 layout.
+It works from any missing URL, including when the site is published under a subpath.
+* The sitemap and `robots.txt` are written when `site.toml` has an absolute `base_url`.
+Set `robots` to `allow`, `disallow` or your own text.
+
+[#edit-links]
+=== "Edit this page" links
+
+If the site is a git checkout, each page gets an "Edit this page" link to its source on GitHub, GitLab, Codeberg or Bitbucket, worked out from the git remote.
+While you run `asguard serve`, the link opens the local file instead.
+To use another host or view, set a pattern with the placeholders `\{web_url}`, `\{refname}`, `\{refhash}` and `\{path}`:
+
+[source,toml]
+----
+edit_url = "{web_url}/-/edit/{refname}/{path}"
+----
 
 == Links that can't break
 
@@ -290,6 +429,10 @@ See xref:guide/install.adoc#prereqs[] before you start.
 {project} checks every target at build time and writes the real output URL, so pretty URLs and a base path just work.
 When the link text is empty, it uses the target's title or `reftext`, just as AsciiDoc does within a page.
 `xrefstyle` works across pages too: `xref:guide/install.adoc#prereqs[xrefstyle=short]` renders as "Section 2.3" wherever it appears.
+
+Section links are checked as well as pages: `#prereqs` must exist in the target page, not just the page itself.
+
+Links to files in `static/`, such as `link:downloads/widget.zip[]`, are checked too.
 
 === Citations and a shared bibliography
 
@@ -352,7 +495,7 @@ Search results link straight to the matching example, not just the top of its pa
 
 [source,console]
 ----
-$ asg check --external
+$ asguard check --external
 ----
 
 This checks every external URL in the site, with caching and per-host rate limits, and reports failures at file and line.
@@ -370,6 +513,18 @@ It's kept out of normal builds so they stay fast and reproducible.
 
 | Citations and glossary links
 | Unknown keys or terms
+| Error
+
+| Navigation
+| Xrefs in `nav.adoc` files that don't resolve
+| Error
+
+| Page aliases
+| Two pages claiming the same old path, or an alias that matches an existing page
+| Error
+
+| Local files
+| Links to files that aren't in `static/`
 | Error
 
 | Includes
@@ -396,25 +551,32 @@ It's kept out of normal builds so they stay fast and reproducible.
 | Roles that look like lifecycle markers but aren't declared
 | Warning
 
+| Unlisted pages
+| Pages a folder's `nav.adoc` doesn't reach, unless marked `:page-unlisted:`
+| Warning
+
 | Recommended practices
 | AsciiDoc recommended-practice lint checks
 | Warning
 
 | External links
-| Unreachable URLs (`asg check --external` only)
+| Unreachable URLs (`asguard check --external` only)
 | Warning
 
 | Everything else
 | Any other parser or converter warning, such as a deprecated `toc2` setting
-| Warning, or an error with `--fail-on-warnings`
+| Warning
 |===
 
-Two settings make a build stricter, and they combine:
+Two settings control how strict a build is:
 
-* `--strict` (or `strict = true` in `site.toml`) turns recovered content and undefined attribute references into errors.
-* `--fail-on-warnings` (or `fail_on_warnings = true`) makes the command exit with an error if there are any warnings at all, while still writing the output so you can inspect it.
+* `--failure-level` (or `failure_level` in `site.toml`) decides which problems make the command fail: `error` (the default), `warn`, or `none`.
+At `warn`, any warning fails the build.
+The output is still written either way, so you can inspect it.
+This is the same setting as Antora's `failure_level` and Asciidoctor's `--failure-level`.
+* `--strict` (or `strict = true`) turns recovered content and undefined attribute references from warnings into errors.
 
-These match the acdc command-line tool's `--strict` and `--fail-on-warnings` options, and Asciidoctor's `--failure-level WARN`.
+For CI, `--log-format json` prints each problem as a JSON object with its severity, message, file, line, column and include chain, ready for annotating pull requests.
 
 == Rich content
 
@@ -625,6 +787,9 @@ Variants are chosen by block style or admonition type, video provider, special s
 {project} looks for a template in your `templates/` folder first, then the active theme, then the built-in theme.
 If none of them has one, it uses the standard HTML.
 
+Layouts, template partials and theme assets follow the same order.
+To change one file, such as the favicon or the stylesheet, put your own copy at the same path in your site's `templates/` or `static/` folder; there's no need to copy or fork the theme.
+
 Templates use https://github.com/mitsuhiko/minijinja[MiniJinja] syntax and receive:
 
 [cols="1,3"]
@@ -644,7 +809,8 @@ Templates use https://github.com/mitsuhiko/minijinja[MiniJinja] syntax and recei
 | The current page's title, URL and `page-*` attributes
 
 | `site`
-| The site registry: other pages, sections, terms and figures
+| The site registry: other pages, sections, terms and figures.
+`site.keys` holds account IDs from `site.toml`, such as analytics or site verification codes, for theme features.
 |===
 
 Many overrides only need to wrap the standard output:
@@ -710,8 +876,16 @@ A minimal `site.toml`:
 title = "Widget Documentation"
 base_url = "https://docs.example.org/"
 theme = "default"
+url_style = "indexify"        # or "html" or "drop"
+redirect_facility = "static"  # or "netlify", "gitlab", "nginx", "httpd"
+# start_page = "guide/index.adoc"
+robots = "allow"
 strict = true
-fail_on_warnings = false
+failure_level = "error"       # or "warn" or "none"
+# edit_url = "{web_url}/blob/{refname}/{path}"
+
+[keys]
+analytics = "G-XXXXXXX"
 
 [attributes]
 product-name = "Widget"
@@ -737,7 +911,7 @@ remote = false        # set to true and list hosts to allow https:// includes
 passthrough = "allow" # "deny" or "sanitize" for untrusted contributors
 ----
 
-`asg new` writes a commented `site.toml` with every option.
+`asguard new` writes a commented `site.toml` with every option.
 
 == Coming from other tools
 
@@ -748,8 +922,8 @@ The HTML matches Asciidoctor's structure, so your stylesheet carries over.
 Older documents that set the deprecated `toc2` attribute still work but produce a warning; use `:toc: left` instead.
 
 Antora::
-{project} also uses `page-*` attributes and the `env-*` convention, so many pages need no changes.
-It organises content as a single folder tree rather than components, modules and versions spread across repositories.
+Many Antora conventions work the same way: `page-*` attributes (including `page-aliases` and `page-layout`), the `env-site` attribute, `navtitle` and `reftext`, and `nav.adoc` navigation files in Antora's list format.
+{project} organises content as one folder tree, referenced with ordinary relative paths that also resolve on GitHub and in editors, rather than Antora's components, modules and resource IDs spread across repositories.
 Use profiles and lifecycle attributes for versioned output.
 
 Hugo, Jekyll, Zola and other Markdown generators::
@@ -765,7 +939,7 @@ These limits are fixed, to protect the build from runaway allocation.
 The total include budget per page (64 MiB by default) can be raised in `site.toml`.
 * Pages are not sanitised unless you choose the `sanitize` passthrough policy.
 * Glossary terms are never linked automatically.
-* External link checking runs only with `asg check --external`.
+* External link checking runs only with `asguard check --external`.
 
 == How it works
 
@@ -775,9 +949,9 @@ A build runs in six steps:
 . *Discover* every page under `content/`.
 . *Parse* the pages in parallel, recording each page's includes.
 . *Index* everything that can be linked: pages, sections, anchors, figures, glossary terms, bibliography entries, index terms and site macros.
-. *Resolve* every reference against that index, and report anything that doesn't resolve.
+. *Resolve* page URLs and aliases, then check every reference and navigation entry against the index, and report anything that doesn't resolve.
 . *Render* each page with acdc's HTML converter, asking {project} for each link's URL and each template override.
-. *Emit* pages, feeds, the sitemap, the search index and the generated index, glossary and bibliography pages.
+. *Emit* pages, feeds, the search index, the generated index, glossary and bibliography pages, redirects, the 404 page, and the sitemap and `robots.txt`.
 
 Because the whole site is indexed before any HTML is written, every page knows about every other page's titles, anchors and metadata.
 
