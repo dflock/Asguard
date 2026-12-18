@@ -1,0 +1,6 @@
+= References
+
+[bibliography]
+== Sources
+
+* [[[knuth84,Knuth 1984]]] Donald E. Knuth. _Literate Programming_. 1984.

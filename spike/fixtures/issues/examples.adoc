@@ -1,0 +1,7 @@
+= Issue examples
+
+pagelist::posts[limit=5]
+
+Inline: tag:widget[] here.
+
+A {missing-attr} reference.

@@ -15,7 +15,22 @@
 > - Ideas adopted from Antora (3.2.1): built-in site and page attributes (`site-gen-asguard`, `page-edit-url` and others), optional `nav.adoc` navigation files with `navtitle`, unlisted-page warnings, `page-aliases` with generated redirects, a URL style setting, start and 404 pages, `robots.txt`, "Edit this page" links, `site.keys`, theme asset overlays, validated links to local files, a single `--failure-level` setting with JSON logs, and Antora-style lifecycle events for the plugin layer. P5 is raised to recommended, since Antora warns on undefined attributes by default.
 > - Collections get permalink patterns (for example `/{year}/{month}/{day}/{slug}/` for a blog), driven by a new `page-pubdate` publication date. `revdate` keeps meaning "last updated", and collections sort by `page-pubdate`. A `page-draftdate` records when a page was first drafted, completing the lifecycle with `page-pubdate` and `revdate`. Page aliases also accept old URLs, and `asguard check --previous` compares against the last published sitemap to catch URLs that disappeared without a redirect.
 >
-> The required upstream asks are still **P3 (macros as AST nodes)** and **H1 (render hooks)**. File and line references are to the acdc repository.
+> **Rechecked on 2026-12-04** against acdc `main` at `7921d373` (530 commits after the phase 0 spike's `7d533021`). See `spike/RESULTS.md` section 7.
+>
+> - Highlighting moved from syntect to giallo, which loads its grammars once per process, so the syntect caching fix is no longer needed. Rendering the 14,000-page corpus with highlighting takes 1.44 s.
+> - Upstream PR #504 adds an extensions mechanism: registered macros, tree processors, reference normalizers and native block renderers. It covers most of P3 and part of H1, so both are now pursued as feedback on #504 rather than as separate proposals.
+> - `relfileprefix` and `relfilesuffix` now work for file xrefs, so folder-style URLs no longer need a hook.
+> - The HTML converter can now read image files (`data-uri`, inline SVG) outside the include provider. This is a new sandboxing concern (P8).
+> - The parser API moved to typed reads (`DocumentRef`, `*Ref` handles), and the HTML `Processor` is now `Converter`.
+>
+> The required upstream work is still render hooks (H1) and site macros (P3), now through PR #504. File and line references are to the acdc repository.
+>
+> **Rechecked again later on 2026-12-04** against `main` at `cab87f88f` (23 more commits) and the rebased #504 at `ee1462c94`. See `spike/RESULTS.md` section 8. Nothing in the plan's upstream needs changed, and performance is the same.
+>
+> - `sectanchors` (#536) and `:dark-mode: auto` with light/dark `highlight-style` pairs (#540) are merged. `sectlinks` is still unsupported (this plan wrongly listed both as already supported).
+> - Discrete headings are now reference targets with generated IDs, so the site index must record them.
+> - `SectionRef::effective_id()` and identity hashing of section handles help the index pass.
+> - #504 is still open (rebased again on 2026-12-05 as `e8e6a94f0`, with no API change). All five gaps in the feedback draft remain. The `list-of::` example extension (on a separate branch) is a model for Asguard's lists of figures and `pagelist::`.
 
 ## Guiding Idea
 
@@ -43,7 +58,7 @@ The integration with acdc follows the same idea: **the parser describes the docu
 [acdc](https://github.com/nlopes/acdc) is an AsciiDoc parser and converter written in Rust using a PEG grammar. It is a Cargo workspace. The pieces that matter here are:
 
 - **`acdc-parser`** (0.11.0 on crates.io, minimum Rust 1.88): turns a string, reader or file into an AST that mirrors the draft AsciiDoc spec's ASG. A preprocessor stage handles includes, conditionals and attribute substitution.
-- **`acdc-converters-core`**: shared `Visitor` trait, TOC, xref display resolution, and `TraversalContext` for attribute state at each body position.
+- **`acdc-converters-core`**: shared `BlockVisitor` and `DocumentVisitor` traits, TOC, xref display resolution, and `TraversalContext` for attribute state at each body position.
 - **`acdc-converters-html`**: an HTML5 converter of about 14,000 lines, checked against Asciidoctor, so it aims for Asciidoctor-compatible HTML.
 
 ### What acdc already provides
@@ -53,10 +68,10 @@ The integration with acdc follows the same idea: **the parser describes the docu
 | Syntax coverage | Tables with spans, CSV/DSV/PSV, AsciiDoc cells and nested tables; list continuation including ancestor continuation; footnotes, index terms with `see`/`see also`, callouts, STEM; tagged and line-range includes, `leveloffset` and `indent`; and `ifdef`/`ifndef`/`ifeval` |
 | Body-only output | `RenderOptions { embedded: true }` follows Asciidoctor's embedded mode |
 | Attribute precedence | `Options::builder().with_attributes(...)` sets values the document cannot override; `.with_defaults(...)` sets values it can. `build()` returns `Result`. Soft-set (`@`) and unset (`!`) follow AsciiDoc semantics. `DocumentAttributes` is read-only, with `get()` returning a value that has `as_str()`, `as_integer()`, `is_presence()` and `text()` |
-| Index pass data | `Document::references` (a catalog of sections, blocks, inline anchors and bibliography entries), `Document::toc_entries` (with `TocEntry::kind` as a `SectionKind` and `TocEntry::number()`) and `Document::footnotes` are public |
+| Index pass data | Typed reads on `ParseResult::document()`: `references()` (a catalog of sections, blocks, inline anchors and bibliography entries), `toc_entries()` and `footnotes()`, plus `SectionRef::effective_id()` and `DiscreteHeadingRef::effective_id()` (section handles compare and hash by node identity), plus `descendants()` for a structural walk and `ParseResult::conditionals()`. Nodes are read through `*Ref` handles, matched with `BlockKind` and `InlineKind` |
 | Include loading | `OptionsBuilder::with_include_loader(IncludeLoader::custom(provider))` gives every include read to a caller-supplied `IncludeSourceProvider`, with the target already resolved and checked against the safe mode. `IncludeLoader::Disabled` turns include reading off |
 | Source positions | `ParseResult::source_location(&Location)` maps any AST location to its file, through nested and partial includes. `Position` carries its include chain. Warnings are structured and located, and `source_recovery()` reports content that was dropped or recovered |
-| Highlighting | syntect with the pure-Rust `default-fancy` regex backend, behind the `highlighting` feature. Callouts inside highlighted code, `highlight=` line ranges, `linenums` and `:source-highlighter: syntect` work. Configure it with `:highlight-css:` and `:highlight-style:` (the `syntect-*` names are deprecated) |
+| Highlighting | giallo (pure Rust), behind the `highlighting` feature, with one shared registry per process. Callouts inside highlighted code, `highlight=` line ranges and `linenums` work. Any `source-highlighter` value turns it on; only an unset attribute turns it off. Configure it with `:highlight-css:` and `:highlight-style:` (giallo theme names, or a light/dark pair such as `github-light,github-dark`; the default is `github-light`, `github-dark` with `:dark-mode:`, or the pair with `:dark-mode: auto`, which follows the reader's colour scheme). Blocks with a line over 16 KiB are not highlighted, with a warning |
 | TOC | `:toc:` placements `auto`, `left`, `right`, `preamble`, `macro`, plus `toclevels` |
 | Docinfo | Docinfo files are supported below Secure mode |
 | Index catalog | With `:acdc-index:` and an `[index]` section, the HTML converter emits `<a id="_indexterm_N">` anchors and a per-document A–Z catalog. Asciidoctor's HTML converter does not do this |
@@ -64,7 +79,7 @@ The integration with acdc follows the same idea: **the parser describes the docu
 | UI macros | `kbd:`, `btn:` and `menu:` work when the `experimental` attribute is set |
 | Reproducibility | `SOURCE_DATE_EPOCH` gives deterministic UTC timestamps |
 | STEM | `stem:[]`, `latexmath:[]`, `asciimath:[]` and stem blocks. The notation defaults to AsciiMath when `:stem:` is absent, empty or unknown; `latex` and `tex` select LaTeX; `[latexmath]`/`[asciimath]` blocks and positional notation override the document value. HTML output escapes `<`, `>` and `&` and wraps formulas in MathJax delimiters |
-| Safety | Safe modes `Unsafe`, `Safe`, `Server`, `Secure`. **The library parser and converters default to `Secure`**, which turns includes into links, never calls a provider, and disables docinfo; only the CLI defaults to `Unsafe`. Remote includes need a mode below `Secure`, a caller-supplied `allow-uri-read`, and either the `network` feature or a custom provider. **Safe modes do not sanitise HTML output**: passthrough blocks and `pass:[]` emit raw HTML in every mode, matching Asciidoctor. Limits are listed below |
+| Safety | Safe modes `Unsafe`, `Safe`, `Server`, `Secure`. **The library parser and converters default to `Secure`**, which turns includes into links, never calls a provider, and disables docinfo; only the CLI defaults to `Unsafe`. Remote includes need a mode below `Secure`, a caller-supplied `allow-uri-read`, and either the `network` feature or a custom provider. **Safe modes do not sanitise HTML output**: passthrough blocks and `pass:[]` emit raw HTML in every mode, matching Asciidoctor. The HTML converter reads image files for `:data-uri:` and SVG `opts=inline` without going through the include provider (see section 3). Limits are listed below |
 
 **Limits** (all differ from Asciidoctor; only the total include budget can be changed):
 
@@ -80,16 +95,16 @@ The integration with acdc follows the same idea: **the parser describes the docu
 **Parser**
 
 1. **Built-in include confinement ties together resolution and the boundary.** In Safe and Server modes, the effective base directory both resolves entry-level includes and acts as the boundary. Escaping paths are rewritten with a warning rather than rejected, and symlinks are not resolved. *Section 3 shows how a custom provider solves this in the SSG.*
-2. **Unknown block macros never reach the AST.** `pagelist::posts[limit=5]` and `related::[]` parse as ordinary paragraph text.
-3. **The AST is immutable after parsing.** `ParseResult::document()` returns `&Document<'_>` borrowed from an arena, with no mutable accessor. With render hooks the SSG never needs to modify the AST, so this stops mattering.
+2. **Unknown block macros never reach the AST.** `pagelist::posts[limit=5]` and `related::[]` parse as ordinary paragraph text. PR #504 adds registered block and inline macros; unregistered names still become text.
+3. **The AST is immutable after parsing.** `ParseResult::document()` returns `&Document<'_>` borrowed from an arena, with no mutable accessor. With render hooks the SSG never needs to modify the AST, so this stops mattering. PR #504 adds tree processors that make checked edits during parsing, if that is ever needed.
 4. **Index terms hold inline nodes, not strings**, and `inlines_to_string()` was removed. The SSG needs its own inline-to-text function for index labels, search text, summaries and `<title>` values.
 5. **Undefined attribute references are not reported.** acdc defaults `attribute-missing` to `skip` and emits no warning, so a misspelt `{product-nmae}` silently stays in the output. Asciidoctor's `attribute-missing=warn` is not available.
 6. **Counters are not supported.** `{counter:name}` and `{counter2:name}` are removed with a warning.
-7. **`relfileprefix` is not supported**, and inter-document links are always written as `stem.ext`, so attributes alone cannot produce pretty URLs.
+7. ~~`relfileprefix` is not supported~~ **Fixed upstream:** `relfileprefix` and `relfilesuffix` now apply to file xrefs, so `relfileprefix=/` with `relfilesuffix=/` gives folder-style URLs. Link text still falls back to the path.
 
 **HTML converter**
 
-8. **No extension hooks.** `HtmlVisitor`'s recursion calls its own methods, so a wrapper cannot intercept nested nodes.
+8. **No extension hooks on `main`.** The concrete visitors are now crate-private, so a wrapper cannot intercept nested nodes. PR #504 adds native block renderers, but HTML only offers paragraphs, listings and literal blocks to them.
 9. **Cross-document xrefs are path-based.** `xref:guide/install.adoc#prereqs[]` becomes `href="guide/install.html#prereqs"`. When the link text is empty, it falls back to the path.
 10. **STEM is emitted as MathJax delimiters**, not MathML.
 11. **Index-term anchors are counter-based and per-document.** `_indexterm_N` IDs shift when content changes, and the collected entries are crate-private.
@@ -98,21 +113,26 @@ The integration with acdc follows the same idea: **the parser describes the docu
 **Packaging and threading**
 
 13. **Only the parser is published.** `acdc-converters-core` and `acdc-converters-html` are `publish = false`.
-14. **Thread safety (partly unverified).** Include providers must be `Send + Sync`. Whether `ParseResult` is `Send` is still unconfirmed (the arena is `Send` but not `Sync`). `Processor` uses `Rc`, so it is not `Send`; create one per thread.
-15. **Upstream release binaries target glibc.** acdc-cli's Linux release builds need glibc 2.35 or later. The SSG's musl targets are not tested upstream.
+14. **Thread safety.** Include providers must be `Send + Sync`. `ParseResult` is `Send` (confirmed by the phase 0 spike, on `7d533021`, `7921d373` and `cab87f88f`). The HTML `Converter` (formerly `Processor`) uses `Rc`, so it is not `Send`; create one per thread.
+15. **Upstream release binaries target glibc.** acdc-cli's Linux release builds need glibc 2.28 or later. The SSG's musl targets are not tested upstream.
 
 ### Upstream contributions
 
 | ID | Crate | Change | Status | Unblocks |
 |---|---|---|---|---|
-| **P3** | parser | Keep unknown block and inline macros as AST nodes (name, target, attributes, location) | **Needed** | Site macros |
-| **H1** | html | `RenderHooks`: per-node overrides with default fallback, plus link, asset and index-anchor resolvers, and subtree rendering (section 4) | **Needed** | Xref URLs and text, asset paths, theme overrides, macro rendering, MathML, site-wide term index, book chunking |
+| **P3** | parser | Site macros with name, target, attributes and location | **Mostly covered by PR #504** (registered macros). Remaining: warn on unregistered macro names, and links in macro output | Site macros |
+| **H1** | html | Per-node overrides with default fallback, plus link, asset and index-anchor resolvers, and subtree rendering (section 4) | **Partly covered by PR #504** (block renderers for paragraphs, listings and literal blocks; reference normalizers). Remaining: all block kinds, conversion-time link text, unresolved local IDs, asset and index-anchor resolvers, subtree rendering | Xref text, asset paths, theme overrides, macro rendering, MathML, site-wide term index, book chunking |
 | P2 | parser | Separate the built-in include boundary from the base directory, and resolve symlinks | Optional | Lets the SSG use built-in Safe/Server confinement instead of its own provider |
 | P4 | core, html | Publish `acdc-converters-core` and `acdc-converters-html` | Optional | Stable dependency |
 | P5 | parser | Report undefined attribute references as located warnings, honouring `attribute-missing=warn` | **Recommended** | Undefined-attribute validation without an SSG lint pass. Antora sets `attribute-missing=warn` by default, so AsciiDoc site authors expect this |
+| P6 | parser | Conceal `docdir`, `docfile` and `user-home` independently of safe mode | Optional | Lets the SSG stop pages from publishing local paths without a post-build check |
+| P7 | parser | Keep the `IncludeSourceProvider` error message in include warnings | Optional | Authors see why the sandbox refused an include |
+| P8 | html | Route `data-uri` and inline SVG image reads through a caller-supplied reader, or confine them to a configurable root | **Recommended** | Image reads inside the site sandbox, and image dependencies in the include graph |
+| P9 | html | Document (or change) which `source-highlighter` values turn highlighting on | Optional | Clarity; the SSG unsets the attribute to turn highlighting off |
 | ~~P1~~ | parser | ~~Public include list~~ | **Not needed** | Done in the SSG with a recording include provider |
+| ~~syntect caching~~ | html | ~~Share syntect's syntax and theme sets~~ | **Not needed** | Upstream switched to giallo, which shares its registry |
 
-H1 is the one design discussion to hold with the acdc maintainers, and it should be raised in phase 0 along with P3.
+H1 is the one design discussion to hold with the acdc maintainers. It now happens on PR #504, together with what remains of P3. Drafts for all of these are in `upstream-issues/`.
 
 ### Phase 0 checks
 
@@ -142,7 +162,7 @@ A Cargo workspace with three main crates:
 2. **Parse**: parse in parallel with rayon, one `ParseResult` per page. Each parse uses the site include provider (section 3), which records that page's includes and enforces the sandbox.
 3. **Index**: build a site-wide registry from each document's `references`, `toc_entries`, header attributes (authors, revision, keywords, language, translation key, `navtitle`, `page-aliases`), summaries, index terms, bibliography entries, glossary terms, titled blocks with captions, lifecycle markers, external URLs and site macro nodes (P3). Store each page's include set in the include graph. Parse any `nav.adoc` navigation files into the navigation tree.
 4. **Resolve**: compute output URLs from the URL style and any collection permalink pattern, register page aliases, and validate cross-document xrefs, navigation entries and local file links against the registry.
-5. **Render**: convert each unmodified AST with an embedded-mode `Processor` created per thread. The SSG's `RenderHooks` (backed by the registry) supplies URLs, link text, asset paths, macro output and template overrides. Then apply layout templates.
+5. **Render**: convert each unmodified AST with an embedded-mode HTML `Converter` created per thread. The SSG's `RenderHooks` (backed by the registry) supplies URLs, link text, asset paths, macro output and template overrides. Then apply layout templates.
 6. **Emit**: write pages, plus feeds, the search index, the generated term index, redirects for page aliases and the start page, a 404 page, and (when the site URL is set) the sitemap and `robots.txt`.
 
 Separating indexing from rendering is the key decision. Every page can know about every other page's titles, anchors and attributes before any HTML is written. With hooks, step 5 reads the registry; it never modifies documents.
@@ -154,10 +174,11 @@ Every parse and conversion uses explicit settings, because the library defaults 
 | Setting | Value | Why |
 |---|---|---|
 | Parser safe mode | `Unsafe`, with the site include provider | The provider enforces the sandbox (section 3). Without the provider, use `Safe` or `Server` |
-| Converter safe mode | Same as the parser | Library converter options also default to `Secure`, which disables docinfo |
-| `with_attributes` | `env=site`, `env-site`, `site-gen=asguard`, `site-gen-asguard`, `site-title`, `site-url`, the per-page built-in attributes (see "Built-in site and page attributes" in section 3), `experimental`, `skip-front-matter` (when migrating), CLI `-a` values, profile attributes | Values the document cannot override |
+| Converter safe mode | Same as the parser | Library converter options also default to `Secure`, which disables docinfo. In `Unsafe` mode, SVG `opts=inline` reads files from anywhere; `Safe` confines them to the page's directory (see section 3) |
+| `with_attributes` | `env=site`, `env-site`, `site-gen=asguard`, `site-gen-asguard`, `site-title`, `site-url`, the per-page built-in attributes (see "Built-in site and page attributes" in section 3), `experimental`, `skip-front-matter` (when migrating), `data-uri!` (unless the site enables embedding), CLI `-a` values, profile attributes | Values the document cannot override |
 | `with_defaults` | Site config, language label attributes, per-directory `_attributes.adoc`, `highlight-css`, `highlight-style`, `source-highlighter`, `docinfo`, `docinfodir` | Values the document can override |
 | `allow-uri-read` | Only when remote includes are enabled in the site config | A document cannot grant itself this permission |
+| Compatibility mode | `CompatibilityMode::Asciidoctor`, set explicitly | It is the default, but pinning it keeps parsing stable if upstream changes the default |
 | `with_max_total_include_bytes` | From `site.toml`, defaulting to acdc's 64 MiB | Pages built from many large or repeated includes can need more; documents cannot raise it |
 | Environment | `SOURCE_DATE_EPOCH` in reproducible builds | Deterministic timestamps |
 
@@ -251,7 +272,7 @@ impl IncludeSourceProvider for SiteIncludes {
 
 **Things to confirm in phase 0:**
 
-- Docinfo files are not read through the include provider. Check what else `Unsafe` mode enables in the parser and HTML converter, such as image and asset reads, and confine those separately if needed.
+- Docinfo files are not read through the include provider. *Checked (`spike/RESULTS.md` section 5):* on `main`, the HTML converter also reads image files for `:data-uri:` and SVG `opts=inline`, outside the provider. Lock `data-uri!`, and treat inline SVG as an open risk until P8 or converter `Safe` mode is settled.
 - Whether `Fatal` or `Unavailable` gives the better build-error behaviour for sandbox violations.
 
 ### Conditionals as build profiles — *acdc today*
@@ -289,10 +310,10 @@ The SSG never lets a document override them. Custom page attributes keep the `pa
 
 ### Native TOC and section machinery — *acdc today*
 
-- acdc already handles `:toc:` placements (`left`, `right`, `preamble`, `macro`), `:toclevels:`, `:sectnums:`, `:sectanchors:` and `:sectlinks:`.
+- acdc handles `:toc:` placements (`left`, `right`, `preamble`, `macro`), `:toclevels:`, `:sectnums:` and, since `cab87f88f`, `:sectanchors:` (an empty `<a class="anchor">` self-link; `sectanchors=after` puts it after the title). `:sectlinks:` is not supported: a theme that wants clickable headings needs H1 or post-processing.
 - Expose `Document::toc_entries` to templates as structured data, so a layout can place the TOC in a sticky sidebar. `TocEntry::kind` identifies special sections (appendix, glossary and so on), and `TocEntry::number()` gives the assigned number. When the layout owns the TOC, unset `toc` for the converter to avoid rendering it twice.
-- Generated section IDs (`idprefix`, `idseparator`) give stable deep links across the site. Repeated headings get unique IDs.
-- Discrete headings (`[discrete]`) are excluded from navigation, which gives authors a standard way to add headings that don't appear in the sidebar.
+- Generated section IDs (`idprefix`, `idseparator`) give stable deep links across the site. Repeated headings get unique IDs. `== Title [[id]]` sets an explicit ID, as in Asciidoctor. With `sectids` unset, headings without an explicit ID have none, so the index pass must not invent one.
+- Discrete headings (`[discrete]`) are excluded from navigation, which gives authors a standard way to add headings that don't appear in the sidebar. They are still reference targets: they get generated IDs and resolve by title, so the index pass records them for cross-page xrefs.
 
 ### Navigation files — *acdc today + SSG only*
 
@@ -386,7 +407,7 @@ When the content is a git checkout, the SSG derives an edit URL for each page fr
 - **Validation** needs nothing new: the index pass reads every xref node and checks it against the registry. Broken links are build errors, reported at file and line through `ParseResult::source_location`, even inside included content. This is the feature Markdown SSGs most conspicuously lack, and it is one part of the wider build-time validation described in "The build as a validator".
 - **Rendering** goes through `resolve_xref`. The hook maps `guide/install.adoc#prereqs` to the target's real output URL (pretty URLs, base path, moved output) and, when the link text is empty, supplies the target's title or reftext from the registry.
 - **Link text follows AsciiDoc's rules across pages.** `[reftext=...]` on a target and `:xrefstyle: basic|short|full` apply to cross-page links as they do within a page. The registry stores each target's section number, caption label and number, so `xref:guide/install.adoc#prereqs[xrefstyle=short]` renders "Section 2.3" consistently wherever it appears.
-- **Attributes alone can't give pretty URLs.** acdc does not support `relfileprefix`, and it always writes `stem.ext`, so `relfilesuffix=/` produces `install./`. Pretty URLs need `resolve_xref` (H1), or HTML post-processing until then.
+- **Attributes now give folder-style URLs.** With `relfileprefix=/` and `relfilesuffix=/`, `xref:guide/install.adoc#prereqs[]` renders as `href="/guide/install/#prereqs"`. A prefix of `/` only suits targets written relative to the site root; a #504 reference normalizer, which receives the xref's source location, can rewrite relative targets to root-relative ones first. Link text from the target's title, base paths and moved pages still need `resolve_xref` (H1), or HTML post-processing until then.
 
 ### Book doctype and chunking — *H1*
 
@@ -423,7 +444,7 @@ Automatically linking every occurrence of a term is deliberately out of scope: i
 
 Titled blocks with IDs and auto-numbered captions (`.Request lifecycle` above an image, table, listing or example) are first-class content, not just rendering. The index pass records each one with its caption label, number, title, page and anchor. That enables:
 
-- site-wide or per-book "list of figures", "list of tables" and "all examples" pages
+- site-wide or per-book "list of figures", "list of tables" and "all examples" pages. For a single page, the `list-of::` extension built on #504 (branch `nlopes-lists-extension`, a port of asciidoctor-lists) would do this inside acdc, if it lands
 - deep links to a specific example from search results, so a search for an API name can land on the code sample rather than the top of the page
 - validated xrefs to figures and tables from other pages, with `xrefstyle` producing "Figure 3" or "Table 2, Supported formats"
 
@@ -431,13 +452,13 @@ acdc already numbers captions in the AST, so this is an index pass plus generate
 
 ### Source blocks done properly — *acdc today*
 
-Enable acdc's `highlighting` feature and set `:source-highlighter: syntect` as a site default. It already highlights at build time with syntect's pure-Rust regex backend and supports:
+Enable acdc's `highlighting` feature and set `:source-highlighter:` as a site default. Use the value `rouge`: acdc highlights with giallo for any value, and `rouge` also highlights when the same page is processed by Asciidoctor. To turn highlighting off, unset the attribute; a value such as `none` still turns it on in acdc. It highlights at build time in pure Rust and supports:
 
 - callouts (`<1>`) linked to callout lists, including XML comment guards and custom `line-comment` prefixes
 - `linenums`
 - line highlighting (`highlight=`)
 
-Use `:highlight-css: class` so themes control colours. In embedded mode the layout must link the highlighting stylesheet itself; the SSG writes it as `acdc-highlight.css` in the theme's assets. Use `:highlight-style:` to pick a theme, not the deprecated `syntect-*` names, which produce converter warnings. Pages then need no client-side JavaScript for code.
+Use `:highlight-css: class` so themes control colours. In embedded mode the layout must link the highlighting stylesheet itself; the SSG writes it as `acdc-highlight.css` in the theme's assets. Use `:highlight-style:` to pick a giallo theme, or a light/dark pair such as `github-light,github-dark`; an unknown theme falls back to the default with a warning. With a pair and `:dark-mode: auto`, code follows the reader's colour scheme: the class stylesheet uses `prefers-color-scheme`, and printed code stays light. With class CSS, regenerate the HTML and the stylesheet together when the theme changes (highlighted lines now use the `syntax-hl` class). Pages then need no client-side JavaScript for code.
 
 ### STEM — *H1*
 
@@ -552,7 +573,7 @@ Instead of inventing shortcodes, use AsciiDoc's own block and inline macro synta
 
 Prefer AsciiDoc's built-in macros wherever one exists. Embeds are the usual case: `video::abc123[youtube]` and `video::123456[vimeo]` are standard AsciiDoc that acdc already renders, so a privacy-friendly embed is a `video` block override, not a new `youtube::` macro. Content then stays readable on GitHub and in Asciidoctor.
 
-P3 makes site macros visible as nodes. The index pass can then validate them (unknown macro names become build errors) and H1 renders them. Without P3 there is no reliable way to support this, so site macros wait for phase 5 rather than relying on a text-matching workaround. Wrap site macros in `ifdef::env-site[]` when the page should also read well elsewhere.
+P3 makes site macros visible as nodes. The index pass can then validate them (unknown macro names become build errors) and H1 renders them. Without P3 there is no reliable way to support this, so site macros wait for phase 5 rather than relying on a text-matching workaround. PR #504's registered macros are the likely route: a block macro can return a block or defer to a tree processor that sees the whole document, and an inline macro is evaluated at conversion time. Two gaps remain: unregistered names are not reported, and macro output cannot contain links yet. Wrap site macros in `ifdef::env-site[]` when the page should also read well elsewhere.
 
 The standard `kbd:`, `btn:` and `menu:` UI macros work once the site sets `experimental`, which it does by default.
 
@@ -560,7 +581,7 @@ The standard `kbd:`, `btn:` and `menu:` UI macros work once the site sets `exper
 
 ### Images and assets — *acdc today, H1*
 
-acdc already renders `imagesdir`, figure captions with auto-numbering, `link=` and sizing attributes. The asset stage copies, fingerprints and optionally generates responsive image variants. `resolve_asset` maps each image, video and audio target to its fingerprinted URL. Responsive `srcset` markup is an image block override.
+acdc already renders `imagesdir`, figure captions with auto-numbering, `link=` and sizing attributes. It can also embed images (`:data-uri:`) and inline SVG (`opts=inline`), but those reads bypass the include provider, so the site locks `data-uri!` by default and P8 asks for a caller-supplied reader. The asset stage copies, fingerprints and optionally generates responsive image variants. `resolve_asset` maps each image, video and audio target to its fingerprinted URL. Responsive `srcset` markup is an image block override.
 
 ### Head and footer injection — *acdc today*
 
@@ -626,6 +647,8 @@ Sites that accept content from untrusted contributors set a passthrough policy i
 
 ## 4. Rendering Strategy: Render Hooks
 
+> **Status (2026-12-04).** Upstream PR #504 adds native block renderers (decline, replace, or wrap the default output) and parse-time reference normalizers. It is the expected route for H1. The design below is what the SSG needs; `upstream-issues/02-pr504-extensions-feedback.md` lists what #504 does not yet cover: block kinds other than paragraphs, listings and literal blocks, conversion-time link text, unresolved local IDs, and links in generated content.
+
 acdc's Asciidoctor-compatible HTML stays the renderer, so existing Asciidoctor themes and CSS mostly just work. The SSG takes part in rendering through one interface on the HTML converter (H1), always in embedded mode. Layouts are rendered with MiniJinja (pure Rust, fast), and a default theme is embedded with `rust-embed`, so a bare `build` command works with zero files beyond content.
 
 ### The H1 proposal
@@ -648,7 +671,7 @@ pub trait RenderHooks {
 }
 ```
 
-The hooks are installed on the `Processor` (for example `Processor::with_hooks(Arc<dyn RenderHooks + Send + Sync>)`). Requiring `Send + Sync` matches `IncludeLoader::custom`, which is the closest precedent in acdc's API and makes the proposal easier to argue.
+The hooks are installed on the HTML `Converter` (for example `Converter::with_hooks(Arc<dyn RenderHooks + Send + Sync>)`). PR #504 instead registers per-conversion renderers from `Send + Sync` factories, which fits the same threading model. Requiring `Send + Sync` matches `IncludeLoader::custom`, which is the closest precedent in acdc's API and makes the proposal easier to argue.
 
 `HookContext` gives an override what it needs to work with the default output instead of replacing all of it:
 
@@ -658,7 +681,7 @@ The hooks are installed on the `Processor` (for example `Processor::with_hooks(A
 - `attributes()`: the `TraversalContext` attributes at this position.
 - `diagnostics()`: report located warnings through acdc's `Diagnostics`.
 
-A companion `Processor::convert_subtree(&Document, &[Block], …)` renders a section with document-wide references, footnote numbering and caption counters in scope. Book chunking needs it.
+A companion `Converter::convert_subtree(&Document, &[Block], …)` renders a section with document-wide references, footnote numbering and caption counters in scope. Book chunking needs it.
 
 **Design points to agree upstream**
 
@@ -682,7 +705,7 @@ This keeps themes independent of acdc's internal AST changes. Section 3's "Theme
 
 | Feature | Interim approach |
 |---|---|
-| Cross-document xref URLs and text | Post-process `href`s and replace bare-path link text in the HTML |
+| Cross-document xref URLs and text | Folder-style URLs from `relfileprefix` and `relfilesuffix`; post-process base paths, moved pages and bare-path link text in the HTML |
 | Asset fingerprinting | Post-process `src` attributes |
 | STEM | Ship MathJax |
 | Theme overrides, site macros, term index, chunking | Not available; scheduled after H1 |
@@ -691,17 +714,17 @@ All interim code lives in one `postprocess` module in the render crate, so it ca
 
 ### If H1 isn't accepted
 
-Maintain H1 as a small patch on a fork of `acdc-converters-html` and rebase it regularly. The patch is limited to dispatch points in `HtmlVisitor` plus the resolver call sites. That is much easier to carry than a re-implemented converter. Writing a full converter on the shared `Visitor` trait is the last resort, using acdc's output as reference behaviour by diffing against it.
+Maintain H1 as a small patch on a fork of `acdc-converters-html` and rebase it regularly. The patch is limited to dispatch points in `HtmlVisitor` plus the resolver call sites. The October prototype no longer rebases onto `main`, because upstream rewrote the visitor layer, so a fork would most likely extend #504's renderer dispatch to more block kinds rather than revive the prototype. That is much easier to carry than a re-implemented converter. Writing a full converter on the shared `Visitor` trait is the last resort, using acdc's output as reference behaviour by diffing against it.
 
 ---
 
 ## 5. Static Binary and Developer Experience
 
-- Target `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`. Upstream acdc release binaries target glibc 2.35 or later, so musl builds are this project's responsibility; run them in CI.
+- Target `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`. Upstream acdc release binaries target glibc 2.28 or later, so musl builds are this project's responsibility; run them in CI.
 - Minimum Rust version: at least 1.88, following `acdc-parser`.
 - Avoid C dependencies. acdc's parser and highlighting are pure Rust already. For remote includes, prefer fetching through the site include provider with the SSG's own rustls-based HTTP client over acdc's `network` feature. That keeps one HTTP stack and one allowlist.
 - Gate optional heavy features (remote includes, diagram rendering) behind Cargo features, and forward acdc's `highlighting` feature.
-- Depend on `acdc-parser` from crates.io, and on the converter crates through a pinned git revision until P4. Run a compatibility build in CI against acdc `main`, because the parser API still has breaking releases (0.10.0 was one; 0.11.0 added a new error variant and option).
+- Depend on `acdc-parser` from crates.io, and on the converter crates through a pinned git revision until P4. Run a compatibility build in CI against acdc `main`, because the parser API still has breaking releases (0.10.0 was one; 0.11.0 added a new error variant and option; the unreleased changes after 0.11.0 replace public AST fields with typed reads and rename `Processor` to `Converter`, and PR #504 makes further breaking changes).
 - **Dev server**: axum plus `notify`, with WebSocket live reload driven by the include graph. The site include provider can serve an in-memory overlay, so preview builds can parse generated or unsaved content.
 - **Error reporting**: use miette with acdc's located `Warning`s and `ParseResult::source_location`, which trace through include chains. Warnings from the include provider and from hooks go through the same path. Treat `ParseResult::source_recovery()` (content acdc dropped or recovered) as a build error in strict builds, and map `IncludeSourceTooLarge`, `IncludeSelectionTooComplex` and `IncludeExpansionTooLarge` to clear messages that suggest `tag=` or `lines=`, and, for the total budget, name the `site.toml` key that raises it. acdc now reports include diagnostics at the column in the original file, even for re-indented includes, so these errors point at the exact source position. Read warnings from the parse result, not from logs: acdc's tracing output no longer contains document text, paths or URLs. All diagnostics also have a JSON form (see "Failure level" and "Log format" in section 3).
 
@@ -711,11 +734,11 @@ Maintain H1 as a small patch on a fork of `acdc-converters-html` and rebase it r
 
 | Phase | Focus | Contents | Upstream |
 |---|---|---|---|
-| 0 | Spike | Content readiness, scale and theme checks (see "Phase 0 checks" in section 1); assert `ParseResult: Send`; build the site include provider (recording + sandbox) and check what else `Unsafe` mode enables; prototype H1 on a branch with two hooks (`resolve_xref`, one block override) to measure overhead and settle the API | Open the P3 issue; propose H1 with the prototype; file any content blockers as acdc issues |
+| 0 | Spike | Content readiness, scale and theme checks (see "Phase 0 checks" in section 1); assert `ParseResult: Send`; build the site include provider (recording + sandbox) and check what else `Unsafe` mode enables; prototype H1 on a branch with two hooks (`resolve_xref`, one block override) to measure overhead and settle the API | Give feedback on PR #504 for H1 and P3 (with the prototype's measurements); file P5–P9; file any content blockers as acdc issues |
 | 1 | Single-page MVP | Explicit parser and converter configuration, header-as-metadata (authors, revision, subtitle, keywords), page summaries, attribute cascade, `env-site` and the other built-in attributes, URL style, `--failure-level` and JSON logs, docinfo, embedded HTML conversion in layouts, default theme, highlighting with class CSS, site include provider, include budget setting | None |
-| 2 | Site model | Index pass, xref validation and `asguard check`, URL and link-text rewriting (post-processing until H1), sidebar TOC and section nav, collections and taxonomies, glossary and bibliography pages, lists of figures, tables and examples, structured data, localisation, collection permalink patterns with `page-pubdate` and archive pages, passthrough policy, `--strict`, `nav.adoc` navigation files and unlisted-page warnings, page aliases and redirects, start and 404 pages, sitemap and `robots.txt`, "Edit this page" links | Contribute H1; P5 recommended |
+| 2 | Site model | Index pass, xref validation and `asguard check`, URL and link-text rewriting (post-processing until H1), sidebar TOC and section nav, collections and taxonomies, glossary and bibliography pages, lists of figures, tables and examples, structured data, localisation, collection permalink patterns with `page-pubdate` and archive pages, passthrough policy, `--strict`, `nav.adoc` navigation files and unlisted-page warnings, page aliases and redirects, start and 404 pages, sitemap and `robots.txt`, "Edit this page" links | H1 through PR #504; P5 and P8 recommended |
 | 3 | Includes and speed | Include graph from provider records, incremental builds, dev server with live reload and an in-memory overlay | None |
-| 4 | Rich features | Remove post-processing in favour of hooks, theme overrides and template data model, lifecycle badges and reports, cross-page citations, STEM as MathML, site-wide term index, book chunking, feeds, section- and example-level search index with deep links, opt-in external link checking | Needs H1 |
-| 5 | Extensibility | Built-in and template-backed site macros, then optionally a sandboxed plugin layer (WASM or Rhai) for macros and post-processors that can't be expressed as templates. Plugins hook into named build events modelled on Antora's generator events: `configLoaded`, `contentDiscovered`, `contentIndexed`, `navigationBuilt`, `pagesRendered`, `beforePublish` and `sitePublished` | Needs P3, H1 |
+| 4 | Rich features | Remove post-processing in favour of hooks, theme overrides and template data model, lifecycle badges and reports, cross-page citations, STEM as MathML, site-wide term index, book chunking, feeds, section- and example-level search index with deep links, opt-in external link checking | Needs H1 (#504 plus follow-ups) |
+| 5 | Extensibility | Built-in and template-backed site macros, then optionally a sandboxed plugin layer (WASM or Rhai) for macros and post-processors that can't be expressed as templates. Plugins hook into named build events modelled on Antora's generator events: `configLoaded`, `contentDiscovered`, `contentIndexed`, `navigationBuilt`, `pagesRendered`, `beforePublish` and `sitePublished` | Needs P3, H1 (#504 plus follow-ups) |
 
 Phases 1 to 3 now need no upstream changes. The most distinctive pieces, the ones Markdown SSGs can't easily copy, are Phase 2's validated reference graph (xrefs, citations, glossary terms and titled blocks) and Phase 4's term index and book chunking. Validation, the glossary, the bibliography and the lists of figures all work with acdc as it is today, so they make a good early demonstration. The term index and chunking both depend on H1, which makes the phase 0 prototype the most important early conversation with the acdc maintainers.

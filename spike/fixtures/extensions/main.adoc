@@ -1,0 +1,19 @@
+= Book
+
+== One [[one]]
+
+NOTE: A note with xref:two[link] and text.footnote:[First note.]
+
+pagelist::posts[]
+
+pagelsit::typo[]
+
+== Two [[two]]
+
+include::part.adoc[]
+
+* item
++
+WARNING: nested
+
+See <<one>>.

@@ -1,0 +1,93 @@
+diff --git a/converters/html/src/syntax.rs b/converters/html/src/syntax.rs
+index b028caf2..b969967d 100644
+--- a/converters/html/src/syntax.rs
++++ b/converters/html/src/syntax.rs
+@@ -22,7 +22,17 @@ use std::{
+     io::{Error as IoError, Write},
+ };
+ #[cfg(feature = "highlighting")]
+-use syntect::parsing::SyntaxSet;
++use syntect::{highlighting::ThemeSet, parsing::SyntaxSet};
++
++/// syntect's bundled syntax and theme sets are expensive to build: loading
++/// them deserializes embedded binary dumps, and each syntax compiles its regular
++/// expressions on first use and keeps them inside the set. Share one copy per
++/// process instead of rebuilding them for every highlighted block.
++#[cfg(feature = "highlighting")]
++static SYNTAX_SET: std::sync::LazyLock<SyntaxSet> =
++    std::sync::LazyLock::new(SyntaxSet::load_defaults_newlines);
++#[cfg(feature = "highlighting")]
++static THEME_SET: std::sync::LazyLock<ThemeSet> = std::sync::LazyLock::new(ThemeSet::load_defaults);
+ 
+ #[cfg(feature = "highlighting")]
+ use acdc_converters_core::{
+@@ -100,7 +110,7 @@ pub(crate) fn highlight_code<W: Write + ?Sized>(
+         text_context,
+         diagnostics,
+     );
+-    let syntax_set = SyntaxSet::load_defaults_newlines();
++    let syntax_set: &SyntaxSet = &SYNTAX_SET;
+ 
+     let syntax = syntax_set
+         .find_syntax_by_token(language)
+@@ -111,20 +121,18 @@ pub(crate) fn highlight_code<W: Write + ?Sized>(
+     if options.is_empty() && links.is_empty() && callouts.is_empty() {
+         return match mode {
+             HighlightMode::Inline => {
+-                highlight_code_inline(writer, &code, &syntax_set, syntax, theme_name)
++                highlight_code_inline(writer, &code, syntax_set, syntax, theme_name)
+             }
+-            HighlightMode::Class => highlight_code_classed(writer, &code, &syntax_set, syntax),
++            HighlightMode::Class => highlight_code_classed(writer, &code, syntax_set, syntax),
+         };
+     }
+ 
+     let mut highlighted = Vec::new();
+     match mode {
+         HighlightMode::Inline => {
+-            highlight_code_inline(&mut highlighted, &code, &syntax_set, syntax, theme_name)
+-        }
+-        HighlightMode::Class => {
+-            highlight_code_classed(&mut highlighted, &code, &syntax_set, syntax)
++            highlight_code_inline(&mut highlighted, &code, syntax_set, syntax, theme_name)
+         }
++        HighlightMode::Class => highlight_code_classed(&mut highlighted, &code, syntax_set, syntax),
+     }?;
+ 
+     let highlighted = String::from_utf8_lossy(&highlighted);
+@@ -254,9 +262,9 @@ fn decorate_source_lines(
+ 
+ #[cfg(feature = "highlighting")]
+ fn source_highlight_colour(theme_name: &str) -> String {
+-    use syntect::highlighting::{Color, ThemeSet};
++    use syntect::highlighting::Color;
+ 
+-    let colour = ThemeSet::load_defaults()
++    let colour = THEME_SET
+         .themes
+         .get(theme_name)
+         .and_then(|theme| theme.settings.line_highlight)
+@@ -284,9 +292,9 @@ fn highlight_code_inline<W: Write + ?Sized>(
+     syntax: &syntect::parsing::SyntaxReference,
+     theme_name: &str,
+ ) -> Result<(), Error> {
+-    use syntect::{highlighting::ThemeSet, html::highlighted_html_for_string};
++    use syntect::html::highlighted_html_for_string;
+ 
+-    let theme_set = ThemeSet::load_defaults();
++    let theme_set: &ThemeSet = &THEME_SET;
+     let Some(theme) = theme_set.themes.get(theme_name) else {
+         return Ok(writer.write_all(html_escape(code).as_bytes())?);
+     };
+@@ -333,9 +341,9 @@ fn highlight_code_classed<W: Write + ?Sized>(
+ /// the given theme. Embed this in a `<style>` block in the `<head>`.
+ #[cfg(feature = "highlighting")]
+ pub(crate) fn highlight_css(theme_name: &str) -> Result<String, Error> {
+-    use syntect::{highlighting::ThemeSet, html::css_for_theme_with_class_style};
++    use syntect::html::css_for_theme_with_class_style;
+ 
+-    let theme_set = ThemeSet::load_defaults();
++    let theme_set: &ThemeSet = &THEME_SET;
+     let theme = theme_set.themes.get(theme_name).ok_or_else(|| {
+         Error::Io(IoError::other(format!(
+             "unknown syntect theme: {theme_name}"

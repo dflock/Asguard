@@ -1,0 +1,346 @@
+<title>Syntect Cache Code Walk</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: one reading column, a verdict panel up top, then numbered steps that follow the code path; code and tables scroll inside their own boxes. */
+:root {
+  --bg: #f6f7f7;
+  --surface: #ffffff;
+  --ink: #17201f;
+  --muted: #56625f;
+  --rule: #d9dfdd;
+  --accent: #0e6b66;
+  --code-bg: #eef2f1;
+  --mark: #fff1c2;
+  --ok: #1f7a3a;
+  --ok-bg: #e3f3e7;
+  --fix: #8a5a00;
+  --fix-bg: #fbefd7;
+  --open: #4a5a7a;
+  --open-bg: #e7ebf3;
+  --add: #1f7a3a;
+  --add-bg: #e6f4ea;
+  --del: #a3322b;
+  --del-bg: #fbe9e7;
+  --font-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1514; --surface: #161e1d; --ink: #e3eae8; --muted: #9aa8a5; --rule: #2b3634;
+    --accent: #5cc3bb; --code-bg: #1c2625; --mark: #4a3f14;
+    --ok: #7ad192; --ok-bg: #173323; --fix: #f0bf62; --fix-bg: #3a2d10;
+    --open: #a9b8d8; --open-bg: #1f2738; --add: #7ad192; --add-bg: #15301f; --del: #f2928a; --del-bg: #3a1a17;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1514; --surface: #161e1d; --ink: #e3eae8; --muted: #9aa8a5; --rule: #2b3634;
+  --accent: #5cc3bb; --code-bg: #1c2625; --mark: #4a3f14;
+  --ok: #7ad192; --ok-bg: #173323; --fix: #f0bf62; --fix-bg: #3a2d10;
+  --open: #a9b8d8; --open-bg: #1f2738; --add: #7ad192; --add-bg: #15301f; --del: #f2928a; --del-bg: #3a1a17;
+  color-scheme: dark;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.6 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 40px 72px;
+}
+main { max-width: 780px; margin: 0 auto; display: grid; gap: 48px; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.15; text-wrap: balance; margin: 0; }
+h1 { font-size: 2.25rem; font-weight: 600; letter-spacing: -0.01em; }
+h2 { font-size: 1.5rem; font-weight: 600; }
+h3 { font-size: 1.05rem; font-weight: 600; }
+p { margin: 0; max-width: 68ch; }
+a { color: var(--accent); }
+code { font-family: var(--font-mono); font-size: 0.88em; background: var(--code-bg); padding: 0.08em 0.3em; border-radius: 3px; }
+.eyebrow { font-family: var(--font-mono); font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.stack { display: grid; gap: 14px; }
+.lede { font-size: 1.08rem; color: var(--muted); }
+
+/* Verdict panel */
+.verdict { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 22px 22px 18px; display: grid; gap: 16px; }
+.verdict-line { font-size: 1.15rem; font-weight: 600; }
+.verdict-line .tick { color: var(--ok); }
+.tallies { display: flex; flex-wrap: wrap; gap: 10px; }
+.tally { display: flex; align-items: baseline; gap: 8px; padding: 6px 12px; border-radius: 999px; font-size: 0.9rem; }
+.tally b { font-family: var(--font-mono); font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.tally.ok { background: var(--ok-bg); color: var(--ok); }
+.tally.fix { background: var(--fix-bg); color: var(--fix); }
+.tally.open { background: var(--open-bg); color: var(--open); }
+
+/* Status chips in tables */
+.chip { display: inline-block; font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 8px; border-radius: 4px; white-space: nowrap; }
+.chip.ok { background: var(--ok-bg); color: var(--ok); }
+.chip.fix { background: var(--fix-bg); color: var(--fix); }
+.chip.open { background: var(--open-bg); color: var(--open); }
+
+/* Tables */
+.table-wrap { overflow-x: auto; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--rule); }
+tr:last-child td { border-bottom: 0; }
+th { font-weight: 600; font-size: 0.8rem; color: var(--muted); background: var(--code-bg); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--font-mono); font-size: 0.86rem; white-space: nowrap; }
+
+/* Steps */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 44px; counter-reset: step; }
+.step { display: grid; gap: 14px; counter-increment: step; }
+.step-head { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: baseline; }
+.step-head::before { content: counter(step); font-family: var(--font-mono); font-size: 0.85rem; color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 1px 7px; }
+.claim { border-left: 3px solid var(--accent); padding: 2px 0 2px 14px; color: var(--ink); font-style: italic; }
+
+/* Code */
+figure { margin: 0; display: grid; gap: 6px; min-width: 0; }
+figcaption { font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
+pre { margin: 0; background: var(--code-bg); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 0; overflow-x: auto; font: 0.82rem/1.55 var(--font-mono); }
+pre .l { display: block; padding: 0 14px 0 0; white-space: pre; }
+pre .l::before { content: attr(data-n); display: inline-block; width: 4.5ch; margin-right: 1.6ch; padding-left: 10px; text-align: right; color: var(--muted); opacity: 0.75; }
+pre .l.hit { background: var(--mark); }
+pre .l.gap::before { content: "⋮"; }
+pre.diff .l::before { content: none; }
+pre.diff .l { padding-left: 14px; }
+pre.diff .add { background: var(--add-bg); color: var(--add); }
+pre.diff .del { background: var(--del-bg); color: var(--del); }
+pre.diff .hunk { color: var(--muted); }
+pre.shell .l { padding-left: 14px; }
+pre.shell .l::before { content: none; }
+
+ul.plain { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; max-width: 68ch; }
+.note { font-size: 0.92rem; color: var(--muted); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 520px) {
+  h1 { font-size: 1.8rem; }
+  .verdict { padding: 18px 16px; }
+}
+</style>
+
+<main>
+
+<header class="stack">
+  <span class="eyebrow">Pre-posting review · acdc issue 01</span>
+  <h1>Syntect Cache Code Walk</h1>
+  <p class="lede">A step-by-step check of <code>01-html-cache-syntect-sets.md</code>: every claim traced to the upstream source, then tested by building acdc's own CLI twice, from the same commit, with and without the patch.</p>
+</header>
+
+<section class="verdict" aria-labelledby="verdict-title">
+  <h2 id="verdict-title" class="verdict-line"><span class="tick">✓</span> The issue as now written is correct and reproducible.</h2>
+  <div class="tallies">
+    <span class="tally ok"><b>12</b> claims verified</span>
+    <span class="tally fix"><b>10</b> errors in the earlier draft, fixed</span>
+    <span class="tally open"><b>2</b> things not verified</span>
+  </div>
+  <p class="note">Review baseline: upstream <code>main</code> at <code>9d76095f</code> for the source excerpts, and <code>7d533021</code> for the builds. Nothing in the parser, converters or CLI differs between those two commits. syntect 5.3.0, Rust 1.98.1, Linux, 8 threads.</p>
+</section>
+
+<section class="stack" aria-labelledby="fixes-title">
+  <h2 id="fixes-title">What the review changed in the draft</h2>
+  <p>You were right to be cautious: the first draft had real errors. None of them made the bug itself wrong, but several would have been easy for a maintainer to pick apart.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Draft said</th><th>Actually</th><th>Now</th></tr></thead>
+      <tbody>
+        <tr><td>Rebuilds the sets for every <em>source</em> block</td><td>Every <em>listing</em> block once highlighting is on, including plain <code>----</code> blocks with no language (step 1)</td><td><span class="chip fix">fixed</span></td></tr>
+        <tr><td>Themes reload "on every highlight call"</td><td>Per block only in inline mode, plus one more for <code>highlight=</code>/<code>linenums</code>; once per document in class mode (step 4)</td><td><span class="chip fix">fixed</span></td></tr>
+        <tr><td>Cost is deserializing the dumps</td><td>Mostly regex compilation, which syntect does lazily and caches inside the set (step 3)</td><td><span class="chip fix">fixed</span></td></tr>
+        <tr><td>Patch comment: "compressed dumps"</td><td>The syntax dump is uncompressed; only the theme dump is compressed</td><td><span class="chip fix">fixed</span></td></tr>
+        <tr><td>Timings from my own test harness</td><td>Replaced with stock <code>acdc</code> CLI timings anyone can reproduce (step 7)</td><td><span class="chip fix">fixed</span></td></tr>
+        <tr><td>One page: "533 ms to about 30 ms"</td><td>Measured 72 ms, which includes the one-time load; replaced by the per-block tables</td><td><span class="chip fix">fixed</span></td></tr>
+        <tr><td>"Sixteen lines"</td><td>+22 / −14 lines in one file</td><td><span class="chip fix">fixed</span></td></tr>
+        <tr><td>Patch passes the project checks</td><td>It failed <code>cargo fmt --check</code>, which acdc requires; now formatted (step 8)</td><td><span class="chip fix">fixed</span></td></tr>
+        <tr><td>No downside mentioned</td><td>Single-threaded peak memory rises by about 44 MB (step 7)</td><td><span class="chip fix">fixed</span></td></tr>
+        <tr><td>"Related observation" about <code>none</code></td><td>Moved to its own issue, <code>07</code>, and checked against Asciidoctor 2.0.26's source</td><td><span class="chip fix">fixed</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="stack" aria-labelledby="walk-title">
+  <h2 id="walk-title">The walk</h2>
+  <p>The steps follow a listing block from the HTML converter into syntect and back, then cover the patch and the evidence.</p>
+
+  <ol class="steps">
+
+    <li class="step">
+      <h3 class="step-head">Every listing block reaches the highlighter</h3>
+      <p class="claim">Claim: once <code>source-highlighter</code> is set, every listing block goes through syntect, with or without a language.</p>
+      <figure>
+        <figcaption>converters/html/src/lib.rs · render_pre_code · main@9d76095f</figcaption>
+<pre aria-label="render_pre_code excerpt"><span class="l" data-n="1053">pub(crate) fn render_pre_code&lt;'a, W: std::io::Write&gt;(</span><span class="l gap" data-n=""></span><span class="l hit" data-n="1068">    let highlighting_enabled = visitor</span><span class="l hit" data-n="1069">        .processor</span><span class="l hit" data-n="1070">        .document_attributes()</span><span class="l hit" data-n="1071">        .get("source-highlighter")</span><span class="l hit" data-n="1072">        .is_some();</span><span class="l gap" data-n=""></span><span class="l" data-n="1077">    if highlighting_enabled {</span><span class="l hit" data-n="1078">        let lang = language.unwrap_or("text");</span></pre>
+      </figure>
+      <p>The only test is whether the attribute exists. A block with no language is highlighted as <code>text</code>. Callers include <code>render_listing_code</code> in <code>delimited.rs</code> (every <code>----</code> listing, at line 478) and the source- and listing-styled paragraph paths in <code>paragraph.rs</code>. From here, <code>render_highlighted_code</code> calls <code>syntax::highlight_code</code> once per block.</p>
+      <p><span class="chip ok">verified</span> A document with 200 plain listings takes 0.176 s unpatched against 0.006 s patched (step 7), so plain listings do pay the cost.</p>
+    </li>
+
+    <li class="step">
+      <h3 class="step-head">Each block builds a brand-new SyntaxSet</h3>
+      <p class="claim">Claim: <code>highlight_code</code> loads syntect's bundled syntaxes on every call.</p>
+      <figure>
+        <figcaption>converters/html/src/syntax.rs · highlight_code · main@9d76095f</figcaption>
+<pre aria-label="highlight_code excerpt"><span class="l" data-n="80">pub(crate) fn highlight_code&lt;W: Write + ?Sized&gt;(</span><span class="l gap" data-n=""></span><span class="l hit" data-n="103">    let syntax_set = SyntaxSet::load_defaults_newlines();</span><span class="l" data-n="104"></span><span class="l" data-n="105">    let syntax = syntax_set</span><span class="l" data-n="106">        .find_syntax_by_token(language)</span><span class="l" data-n="107">        .or_else(|| syntax_set.find_syntax_by_extension(language))</span><span class="l" data-n="108">        .unwrap_or_else(|| syntax_set.find_syntax_plain_text());</span></pre>
+      </figure>
+      <p><code>syntax_set</code> is a local value. It's dropped when <code>highlight_code</code> returns, so nothing carries over to the next block. The same line is at 101 on <code>parser-model-refactor</code>.</p>
+      <p><span class="chip ok">verified</span> on both branches.</p>
+    </li>
+
+    <li class="step">
+      <h3 class="step-head">Why a fresh SyntaxSet is expensive</h3>
+      <p class="claim">Claim: most of the cost is regex compilation, and a new set throws it away.</p>
+      <figure>
+        <figcaption>syntect-5.3.0/src/parsing/regex.rs (version pinned in acdc's Cargo.lock)</figcaption>
+<pre aria-label="syntect regex excerpt"><span class="l hit" data-n="10">/// * Lazily compiles regexes on first use to improve initialization time.</span><span class="l" data-n="11">#[derive(Debug)]</span><span class="l" data-n="12">pub struct Regex {</span><span class="l" data-n="13">    regex_str: String,</span><span class="l hit" data-n="14">    regex: OnceCell&lt;regex_impl::Regex&gt;,</span><span class="l" data-n="15">}</span><span class="l gap" data-n=""></span><span class="l" data-n="68">    fn regex(&amp;self) -&gt; &amp;regex_impl::Regex {</span><span class="l hit" data-n="69">        self.regex.get_or_init(|| {</span><span class="l" data-n="70">            regex_impl::Regex::new(&amp;self.regex_str).expect("regex string should be pre-tested")</span></pre>
+      </figure>
+      <p>Each pattern is compiled the first time it's used and kept in a <code>OnceCell</code> inside the set. A set that lives for one block compiles the language's patterns, uses them once and discards them. The timings match: real languages have hundreds of patterns, plain text has almost none.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>20 blocks of…</th><th class="num">Unpatched</th><th class="num">Per extra block</th></tr></thead>
+          <tbody>
+            <tr><td>Rust</td><td class="num">0.607 s</td><td class="num">≈ 30 ms</td></tr>
+            <tr><td>Bash</td><td class="num">0.676 s</td><td class="num">≈ 33 ms</td></tr>
+            <tr><td>Python</td><td class="num">0.495 s</td><td class="num">≈ 24 ms</td></tr>
+            <tr><td>Plain listing (200 blocks)</td><td class="num">0.176 s</td><td class="num">≈ 0.9 ms</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><span class="chip ok">verified</span> The code comment and the issue text now describe this cause accurately.</p>
+    </li>
+
+    <li class="step">
+      <h3 class="step-head">Theme sets reload too, depending on mode</h3>
+      <p class="claim">Claim: inline mode (the default) reloads themes per block; <code>highlight=</code> and <code>linenums</code> add another; class mode reloads once per document.</p>
+      <figure>
+        <figcaption>converters/html/src/lib.rs · resolve_highlight_settings · inline unless highlight-css=class</figcaption>
+<pre aria-label="resolve_highlight_settings excerpt"><span class="l" data-n="457">        == Some("class")</span><span class="l" data-n="458">    {</span><span class="l" data-n="459">        syntax::HighlightMode::Class</span><span class="l" data-n="460">    } else {</span><span class="l hit" data-n="461">        syntax::HighlightMode::Inline</span><span class="l" data-n="462">    };</span></pre>
+      </figure>
+      <figure>
+        <figcaption>converters/html/src/syntax.rs · the three ThemeSet loads</figcaption>
+<pre aria-label="ThemeSet loads"><span class="l" data-n="280">fn highlight_code_inline&lt;W: Write + ?Sized&gt;(        // every block, inline mode</span><span class="l hit" data-n="289">    let theme_set = ThemeSet::load_defaults();</span><span class="l gap" data-n=""></span><span class="l" data-n="222">    let highlight_colour = source_highlight_colour(theme_name);   // only with highlight= / linenums</span><span class="l hit" data-n="259">    let colour = ThemeSet::load_defaults()</span><span class="l gap" data-n=""></span><span class="l" data-n="335">pub(crate) fn highlight_css(theme_name: &amp;str)       // class mode, once per document</span><span class="l hit" data-n="338">    let theme_set = ThemeSet::load_defaults();</span></pre>
+      </figure>
+      <p><code>highlight_code_classed</code> never loads themes, which is why the earlier "every highlight call" wording was wrong for class mode. <code>highlight_css</code> has two callers, both per document: the head styles in <code>html_visitor.rs:346</code> and the CSS file write in <code>lib.rs:760</code>.</p>
+      <p><span class="chip ok">verified</span> The issue's table lists each load with how often it runs.</p>
+    </li>
+
+    <li class="step">
+      <h3 class="step-head">The patch: build each set once, share it</h3>
+      <p class="claim">Claim: two <code>LazyLock</code> statics replace the four loads.</p>
+      <figure>
+        <figcaption>01-html-cache-syntect-sets.patch · +22 / −14 · converters/html/src/syntax.rs only</figcaption>
+<pre class="diff" aria-label="Patch excerpt"><span class="l hunk">@@ -22,7 +22,17 @@</span><span class="l del">-use syntect::parsing::SyntaxSet;</span><span class="l add">+use syntect::{highlighting::ThemeSet, parsing::SyntaxSet};</span><span class="l add">+</span><span class="l add">+/// syntect's bundled syntax and theme sets are expensive to build: loading</span><span class="l add">+/// them deserializes embedded binary dumps, and each syntax compiles its regular</span><span class="l add">+/// expressions on first use and keeps them inside the set. Share one copy per</span><span class="l add">+/// process instead of rebuilding them for every highlighted block.</span><span class="l add">+#[cfg(feature = "highlighting")]</span><span class="l add">+static SYNTAX_SET: std::sync::LazyLock&lt;SyntaxSet&gt; =</span><span class="l add">+    std::sync::LazyLock::new(SyntaxSet::load_defaults_newlines);</span><span class="l add">+#[cfg(feature = "highlighting")]</span><span class="l add">+static THEME_SET: std::sync::LazyLock&lt;ThemeSet&gt; = std::sync::LazyLock::new(ThemeSet::load_defaults);</span><span class="l hunk">@@ highlight_code @@</span><span class="l del">-    let syntax_set = SyntaxSet::load_defaults_newlines();</span><span class="l add">+    let syntax_set: &amp;SyntaxSet = &amp;SYNTAX_SET;</span><span class="l hunk">@@ source_highlight_colour, highlight_code_inline, highlight_css @@</span><span class="l del">-    let theme_set = ThemeSet::load_defaults();</span><span class="l add">+    let theme_set: &amp;ThemeSet = &amp;THEME_SET;</span></pre>
+      </figure>
+      <p>The rest of the diff is mechanical: the four <code>&amp;syntax_set</code> arguments become <code>syntax_set</code> (it's already a reference), and two now-unused <code>ThemeSet</code> imports go.</p>
+      <p><span class="chip ok">verified</span> The diff in the issue matches the attached patch file, which matches the tested tree.</p>
+    </li>
+
+    <li class="step">
+      <h3 class="step-head">Why output can't change</h3>
+      <p class="claim">Claim: sharing the sets is safe and produces identical HTML.</p>
+      <ul class="plain">
+        <li><strong>Same data.</strong> <code>load_defaults_newlines()</code> and <code>load_defaults()</code> deserialize fixed bytes compiled into the binary (<code>include_bytes!</code>), so every call returns an equivalent set. Sharing one copy can't change which syntaxes or themes exist.</li>
+        <li><strong>Read-only use.</strong> Every use is a lookup through <code>&amp;self</code> (<code>find_syntax_*</code>, <code>themes.get</code>) or passes <code>&amp;SyntaxSet</code> into syntect's highlighting functions. Nothing in acdc mutates either set. The only state that builds up is the regex <code>OnceCell</code> cache, which syntect designed for sharing.</li>
+        <li><strong>Thread safety is checked by the compiler.</strong> A <code>static LazyLock&lt;T&gt;</code> only compiles if <code>T: Sync</code>, so the build proves both sets can be shared across the CLI's rayon threads.</li>
+        <li><strong>Toolchain.</strong> <code>std::sync::LazyLock</code> has been stable since Rust 1.80; acdc's MSRV is 1.88.</li>
+      </ul>
+      <p><span class="chip ok">verified</span> by reasoning, then confirmed by the byte-for-byte comparison in step 7.</p>
+    </li>
+
+    <li class="step">
+      <h3 class="step-head">Evidence: identical output, faster runs</h3>
+      <p>Two release builds of the stock CLI from <code>7d533021</code> with <code>--features highlighting</code>: one untouched, one with only this patch. Each comparison converts the same input file with <code>SOURCE_DATE_EPOCH</code> fixed and compares HTML and stderr byte for byte.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Output comparison</th><th class="num">Identical</th></tr></thead>
+          <tbody>
+            <tr><td>Test document (Rust block with a callout, plain listing, Python with <code>highlight=2,linenums</code>, unknown language) in six configurations: inline, class, <code>Solarized (dark)</code>, a missing theme, <code>dark-mode</code>, class with <code>dark-mode</code></td><td class="num">6 / 6</td></tr>
+            <tr><td>Your 140-page site, inline and class mode (56 pages contain highlighted code)</td><td class="num">280 / 280</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Whole site, one CLI run</th><th class="num">Unpatched</th><th class="num">Patched</th><th class="num">Highlighting off</th></tr></thead>
+          <tbody>
+            <tr><td>8 threads (CLI default)</td><td class="num">0.96 s</td><td class="num">0.15 s</td><td class="num">0.04 s</td></tr>
+            <tr><td>1 thread</td><td class="num">3.47 s</td><td class="num">0.49 s</td><td class="num">0.12 s</td></tr>
+            <tr><td>Peak memory, 1 thread</td><td class="num">27 MB</td><td class="num">71 MB</td><td class="num">–</td></tr>
+            <tr><td>Peak memory, 8 threads</td><td class="num">103 MB</td><td class="num">97 MB</td><td class="num">–</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The memory row is the trade-off, and the issue now says so. Patched, the compiled regexes for every language used stay in memory for the life of the process. Single-threaded that adds about 44 MB; with 8 threads memory goes down, because each thread no longer holds its own set.</p>
+      <p><span class="chip ok">verified</span> All timings are best of three.</p>
+    </li>
+
+    <li class="step">
+      <h3 class="step-head">Project checks on the patched tree</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Check</th><th>Result</th></tr></thead>
+          <tbody>
+            <tr><td><code>cargo fmt --all -- --check</code></td><td><span class="chip ok">clean</span> (it failed on the first version)</td></tr>
+            <tr><td><code>cargo test -p acdc-converters-html --features highlighting</code></td><td><span class="chip ok">824 passed</span></td></tr>
+            <tr><td><code>cargo clippy --no-deps -p acdc-converters-html --features highlighting -- --deny clippy::pedantic --deny clippy::todo</code></td><td><span class="chip ok">0 warnings</span></td></tr>
+            <tr><td><code>git diff --check</code></td><td><span class="chip ok">clean</span></td></tr>
+            <tr><td>Applies to <code>main</code></td><td><span class="chip ok">clean</span></td></tr>
+            <tr><td>Applies to <code>parser-model-refactor</code></td><td><span class="chip ok">with <code>git apply -3</code></span> (plain apply fails; the issue says so)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">acdc's own instructions ask for <code>cargo nextest</code>; it isn't installed here, so the tests ran with <code>cargo test</code>, which runs the same tests.</p>
+    </li>
+
+    <li class="step">
+      <h3 class="step-head">What isn't verified</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Item</th><th>Status</th><th>Why it's acceptable</th></tr></thead>
+          <tbody>
+            <tr><td>The <code>wasm32-unknown-unknown</code> build used by <code>acdc-editor-wasm</code>, which enables <code>highlighting</code></td><td><span class="chip open">not built</span></td><td>That target isn't installed here, and I didn't install it without asking. <code>LazyLock</code> is in <code>std</code> on that target. The issue says this and suggests a CI run.</td></tr>
+            <tr><td>A full build and test run on <code>parser-model-refactor</code></td><td><span class="chip open">not built</span></td><td>Only whether the patch applies was checked. The four loads are unchanged there, so the bug and the fix are the same.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>One more thing to know before posting: upstream <code>main</code> at <code>9d76095f</code> doesn't build with Cargo 1.98.1, because of <code>default-features = false</code> on <code>chrono</code> in <code>acdc-mcp/Cargo.toml</code>. That's why the builds used <code>7d533021</code>. The issue mentions it at the end as a separate note.</p>
+    </li>
+
+    <li class="step">
+      <h3 class="step-head">Reproduce it yourself</h3>
+      <p>From <code>~/Projects/asguard</code>. The worktrees and builds from this review are still in <code>refs/</code>, so you can skip straight to the comparisons.</p>
+<pre class="shell" aria-label="Reproduction commands"><span class="l"># two clean trees at the same commit; patch only one</span><span class="l">git -C refs/acdc worktree add --detach ../acdc-base 7d533021</span><span class="l">git -C refs/acdc worktree add --detach ../acdc-patched 7d533021</span><span class="l">git -C refs/acdc-patched apply ../../upstream-issues/01-html-cache-syntect-sets.patch</span><span class="l"></span><span class="l"># build the stock CLI from each</span><span class="l">(cd refs/acdc-base &amp;&amp; CARGO_TARGET_DIR=../target-base cargo build --release -p acdc-cli --features highlighting)</span><span class="l">(cd refs/acdc-patched &amp;&amp; CARGO_TARGET_DIR=../target-patched cargo build --release -p acdc-cli --features highlighting)</span><span class="l"></span><span class="l"># same input, both builds, compare bytes</span><span class="l">f=spike/fixtures/syntect/paths.adoc</span><span class="l">SOURCE_DATE_EPOCH=1700000000 refs/target-base/release/acdc convert -a source-highlighter=syntect -o /tmp/base.html $f</span><span class="l">SOURCE_DATE_EPOCH=1700000000 refs/target-patched/release/acdc convert -a source-highlighter=syntect -o /tmp/patched.html $f</span><span class="l">cmp /tmp/base.html /tmp/patched.html &amp;&amp; echo identical</span><span class="l"></span><span class="l"># timing: a document with 20 Rust blocks</span><span class="l">{ echo "= Rust"; for i in $(seq 20); do printf '\n[source,rust]\n----\nfn main() { println!("%s"); }\n----\n' $i; done; } &gt; rust20.adoc</span><span class="l">time refs/target-base/release/acdc    convert -e -a source-highlighter=syntect -o - rust20.adoc &gt;/dev/null</span><span class="l">time refs/target-patched/release/acdc convert -e -a source-highlighter=syntect -o - rust20.adoc &gt;/dev/null</span></pre>
+    </li>
+
+  </ol>
+</section>
+
+<section class="stack" aria-labelledby="claims-title">
+  <h2 id="claims-title">Every claim in the issue</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Claim</th><th>Evidence</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td>A <code>SyntaxSet</code> is built per highlighted block</td><td>syntax.rs:103, step 2</td><td><span class="chip ok">verified</span></td></tr>
+        <tr><td>Applies to every listing block, including plain ones</td><td>lib.rs:1068–1078; 200-listing timing</td><td><span class="chip ok">verified</span></td></tr>
+        <tr><td>Inline mode is the default and reloads themes per block</td><td>lib.rs:461; syntax.rs:289</td><td><span class="chip ok">verified</span></td></tr>
+        <tr><td><code>highlight=</code>/<code>linenums</code> add a theme load</td><td>syntax.rs:222, 259</td><td><span class="chip ok">verified</span></td></tr>
+        <tr><td>Class mode loads themes once per document</td><td>syntax.rs:338; two per-document callers</td><td><span class="chip ok">verified</span></td></tr>
+        <tr><td>syntect compiles regexes lazily inside the set</td><td>syntect 5.3.0 regex.rs:10, 14, 69</td><td><span class="chip ok">verified</span></td></tr>
+        <tr><td>Same on <code>main</code> and <code>parser-model-refactor</code></td><td>Both branches read; lines 103 and 101</td><td><span class="chip ok">verified</span></td></tr>
+        <tr><td>Per-block and whole-site timings</td><td>Stock CLI, best of three, step 7</td><td><span class="chip ok">verified</span></td></tr>
+        <tr><td>Memory trade-off</td><td><code>/usr/bin/time</code> peak RSS, step 7</td><td><span class="chip ok">verified</span></td></tr>
+        <tr><td>Output byte-identical</td><td>6 / 6 configurations, 280 / 280 site conversions</td><td><span class="chip ok">verified</span></td></tr>
+        <tr><td>fmt, tests, clippy, diff check clean</td><td>Step 8</td><td><span class="chip ok">verified</span></td></tr>
+        <tr><td><code>main</code> doesn't build with Cargo 1.98.1</td><td>Error reproduced; <code>acdc-mcp/Cargo.toml:23</code></td><td><span class="chip ok">verified</span></td></tr>
+        <tr><td>wasm32 editor build</td><td>Target not installed</td><td><span class="chip open">not verified</span></td></tr>
+        <tr><td>Full build on <code>parser-model-refactor</code></td><td>Only <code>git apply -3</code> checked</td><td><span class="chip open">not verified</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+</main>

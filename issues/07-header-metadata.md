@@ -1,0 +1,19 @@
+# #7: Header metadata
+
+**Milestone:** M1 · **Depends on:** [#3](03-parser-converter-config.md) · **Plan:** §4 Header as metadata, §0 Content migration
+
+## Why
+
+Page metadata comes from the AsciiDoc header, not front matter.
+
+## Scope
+
+- Title and subtitle; author from the header or the site default.
+- `page-*` attributes from the header only, exposed without the prefix.
+- Lifecycle dates: `:page-draftdate:`, `:page-pubdate:`, `revdate` from `:revdate:` or the revision line; parse with times and offsets, converted to the site timezone.
+- `:description:` and `:keywords:`; `:keywords:` as the fallback for Tags.
+- Warning when dates are out of order.
+
+## Done when
+
+- Every converted Page in `refs/content` yields a title, a publication date and a slug with no warnings, except deliberate ones.

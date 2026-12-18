@@ -1,0 +1,1 @@
+From include xref:../guide/install.adoc#p[].footnote:[Second note.]

@@ -1,0 +1,6 @@
+= Installing Widget
+
+[#prereqs]
+== Prerequisites
+
+Back to the xref:../index.adoc[] page.

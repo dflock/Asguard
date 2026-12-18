@@ -1,2 +1,4 @@
 refs/*
 content/
+spike/target/
+spike/corpus/

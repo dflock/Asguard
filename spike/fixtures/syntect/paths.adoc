@@ -1,0 +1,25 @@
+= Highlighting code paths
+
+[source,rust]
+----
+fn main() {
+    println!("hello"); // <1>
+}
+----
+<1> A callout.
+
+----
+A plain listing block with no language.
+----
+
+[source,python,highlight=2,linenums]
+----
+import sys
+print(sys.argv)
+sys.exit(0)
+----
+
+[source,nosuchlanguage]
+----
+some text
+----

@@ -1,0 +1,13 @@
+= Home
+
+Page link: xref:guide/install.adoc[].
+
+Section link: xref:guide/install.adoc#prereqs[].
+
+Section link with text: xref:guide/install.adoc#prereqs[the prerequisites].
+
+Citation from a shared bibliography: as <<knuth84>> showed.
+
+Broken link: xref:nope.adoc[].
+
+NOTE: This admonition is wrapped by a render hook.

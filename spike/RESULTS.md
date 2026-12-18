@@ -1,0 +1,550 @@
+# Phase 0 results
+
+acdc: `refs/acdc` at `7d533021` (2026-10-14), parser 0.11.0, on the local branch
+`asguard-render-hooks-spike` (the hooks prototype is committed there as
+`d8e2dbdaa`; `refs/acdc` itself is now on `main`, see section 9). Machine: 8 threads, Rust 1.98.1.
+Spike: `spike/` (run `cargo build --release`, then `target/release/asguard-spike`).
+Since 2026-12-05 it builds against `refs/acdc` on `main`, without the hooks
+commands (section 9). Last rechecked at `b83eab077` (2026-12-18, section 12).
+
+Sections 1–6 are the October results. Section 7 rechecks them against upstream
+`main` at `7921d373` (2026-12-03), and the notes marked **Update** mark findings
+that have changed since.
+
+## 1. `ParseResult: Send` — confirmed
+
+A compile-time assertion in `src/main.rs` passes, and the scale test collects
+parsed documents from rayon worker threads. Parsing in parallel and keeping the
+ASTs for the index pass works without re-parsing. (`Processor` is still not
+`Send`; the spike creates one per thread with `map_init`.)
+
+## 2. Content readiness — no acdc blockers
+
+`asguard-spike readiness content` over the existing Pelican site (140 pages):
+
+| Result | Count | Cause |
+|---|---|---|
+| Parse or render errors | 0 | |
+| Pages with recovered content | 6 | Missing or refused includes (below) |
+| Section levels out of sequence | 18 | Content: skipped heading levels |
+| Unresolved in-page references | 5 | Content: links to the Pelican theme's comments anchor, and conversion leftovers |
+| Pages with no `= Title` | 111 | Pelican `:title:` metadata, to be converted |
+| Unresolved attribute references in output | 173 | `{static}` 152, `{filename}` 20, `{fn-subl}` 1 (used before it is defined) |
+
+Include problems: 2 missing files (gig playlists not in `includes/`), and
+4 includes **refused by the sandbox** because they read files outside the site:
+`../../../opml2adoc.py`, `../../../plugins/extract_asciidoc_toc/...`,
+`/home/duncan/Projects/dillo-reader-mode-css/simple-readability.css` and
+`/home/duncan/bin/update-eget.sh`. The plain acdc CLI reads these silently.
+
+acdc gives no warning for the 173 undefined attribute references: they pass
+through as literal text such as `src="{static}/images/pages/404-error.png"`.
+This is the strongest evidence for P5.
+
+## 3. Scale
+
+Corpus: the site's text files copied 100 times (`make-corpus`): 14,000 pages,
+54.5 MiB of AsciiDoc.
+
+| Measure | Result |
+|---|---|
+| Parallel parse, keeping every AST | 2.2–5.7 s (about 2,500–6,500 pages/s; the first run includes cold file reads) |
+| Peak memory with every AST kept | 1.76 GiB, about 32× the source size (about 126 KiB per page) |
+| Render, highlighting off | 0.46 s |
+| Render, highlighting on (acdc as released) | 80 s |
+| Render, highlighting on, syntect sets cached (patch below) | 3.8 s |
+
+Findings:
+
+- **Memory.** Keeping every AST costs about 32× the source. A 14,000-page site
+  fits in 2 GiB, but the plan's "drop the ASTs and re-parse" fallback is worth
+  having for larger sites or small CI machines. An owned index (titles, IDs,
+  links) would be a small fraction of this.
+- **Update:** upstream replaced syntect with giallo, which loads its grammars
+  once per process. The caching patch and its upstream issue are retired; see
+  section 7 for the new figures.
+- **Highlighting dominated rendering (99.4%).** acdc's HTML converter
+  deserialises syntect's bundled syntaxes (`SyntaxSet::load_defaults_newlines()`)
+  for every source block, and its themes (`ThemeSet::load_defaults()`) on every
+  highlight call. Caching both in `LazyLock` statics (a 16-line change in
+  `converters/html/src/syntax.rs`, uncommitted on the spike branch) makes
+  rendering 21× faster with identical output. This is a good first upstream
+  contribution.
+- `source-highlighter` turns highlighting on whatever its value, including
+  `none`, so the SSG must leave the attribute unset to disable highlighting.
+
+## 4. Site include provider — works as planned
+
+`asguard-spike sandbox spike/fixtures/sandbox/site spike/fixtures/sandbox/site/main.adoc`:
+
+| Include | Outcome |
+|---|---|
+| `partials/ok.adoc` | Loaded |
+| `partials/attrs.adoc` (attributes only, no output) | Loaded and recorded |
+| `../outside.adoc` | Denied |
+| `partials/link.adoc` (symlink to a file outside the root) | Denied |
+| `partials/missing.adoc[opts=optional]` | Recorded as NotFound, no warning |
+| `partials/also-missing.adoc` | NotFound, with a warning |
+
+The provider sees every include read, including ones that produce no AST nodes
+and missing optional files, so it is enough for the include graph. Gap: acdc
+reports a refused include as a generic "include file not readable" warning and
+drops the provider's message, so the SSG should report sandbox refusals from its
+own records.
+
+## 5. What `Unsafe` mode enables besides includes
+
+| Behaviour | Modes | Risk for Asguard | Mitigation |
+|---|---|---|---|
+| Includes resolve without confinement | Unsafe | Handled: the provider sees the final path | Site include provider |
+| `{user-home}`, `{docdir}`, `{docfile}` expand to absolute local paths | Unsafe and Safe (concealed from Server up) | A page can publish the builder's home and source paths. The caller cannot override these attributes; `-a docdir=...` is silently ignored | Fail the build when output contains the site root or home path, or ask upstream for a "conceal paths" option independent of safe mode (new ask) |
+| Docinfo files read from `docinfodir`, which a document can set to any directory | Below Secure | Reads `docinfo.html` and similar fixed names from anywhere, outside the provider | Set `docinfodir` with `with_attributes` so documents can't change it, or read docinfo in the SSG |
+| Custom stylesheet read from `stylesdir` | Standalone (non-embedded) output only | None: Asguard renders embedded | None needed |
+| Terminal previews (`terminal` feature) | Below Server | None: feature not enabled | Keep the feature off |
+| **New on `7921d373`:** `:data-uri:` embeds image files as base64 | Below Secure; unconfined in Unsafe | A page can embed any readable file, not only images (tested with `../outside.txt` and `/etc/hostname`). The read bypasses the include provider | Lock `data-uri!` with `with_attributes` unless the site enables it |
+| **New on `7921d373`:** SVG images with `opts=inline` are read and inlined | Below Secure; confined to the page's directory from Safe up | A page can inline an SVG from anywhere on disk. No attribute turns this off | Converter `Safe` mode (too strict for shared image folders), or upstream draft 08 |
+
+~~Not found: acdc does not read image files (no `data-uri` embedding), so images
+need no extra confinement.~~ **Update:** no longer true on `7921d373`; see the
+two new rows above and `upstream-issues/08-html-image-reads-bypass-include-loader.md`.
+
+Using `Server` mode instead would conceal the paths but brings back the
+include-resolution trade-off (entry includes resolve from the base directory),
+so the plan's `Unsafe` + provider choice stands, with the path check added.
+
+## 6. H1 render hooks prototype — works, negligible overhead
+
+**Update:** upstream PR #504 ("add an extensions mechanism") now covers most of
+this, and the prototype can't be rebased onto `main`. See section 7.
+
+Implemented on the `asguard-render-hooks-spike` branch of `refs/acdc`
+(committed there as `d8e2dbdaa` on 2026-12-05), and used from
+`spike/src/site_hooks.rs`. That module and the `hooks` and `hook-overhead`
+commands were removed when `spike/` was ported to `main` (section 9). The
+commands below no longer exist. `spike/fixtures/hooks/` is kept as a record.
+
+### What changed in acdc
+
+| File | Change |
+|---|---|
+| `converters/core/src/visitor.rs` | New `Visitor::intercept_block` (default: decline) |
+| `converters/core/src/document_attributes.rs` | `TraversalContext::visit_block` offers each block (except attribute entries and comments) to `intercept_block` first; the old `match` becomes `dispatch_block`, which renders without interception |
+| `converters/html/src/hooks.rs` (new) | `RenderHooks` (`render_block`, `resolve_xref`), `HookContext` (`write_html`, `render_default`, `render_default_to_string`, `attribute`), `ResolvedLink` |
+| `converters/html/src/lib.rs` | `Processor::with_hooks(Arc<dyn RenderHooks>)`; the hooks are carried into each conversion |
+| `converters/html/src/html_visitor.rs` | `intercept_block` calls `render_block` |
+| `converters/html/src/inlines.rs` | `render_xref` calls `resolve_xref` for inter-document targets and for local IDs the document doesn't define |
+
+About 110 changed lines in existing files plus the new 140-line `hooks.rs`.
+acdc's 998 HTML and core tests still pass, and clippy (pedantic) is clean for
+both crates. The block hook lives in the shared core dispatch, so other
+backends (PDF, terminal) could reuse it.
+
+### What it does (`asguard-spike hooks spike/fixtures/hooks/site`)
+
+| Source | Output |
+|---|---|
+| `xref:guide/install.adoc[]` | `<a href="/guide/install/">Installing Widget</a>`: folder-style URL, link text from the target's title |
+| `xref:guide/install.adoc#prereqs[]` | `<a href="/guide/install/#prereqs">Prerequisites</a>`: the section title fills empty link text (Antora leaves it empty) |
+| `xref:guide/install.adoc#prereqs[the prerequisites]` | Explicit text kept |
+| `<<knuth84>>` on a page without that ID | `<a href="/references/#knuth84">[Knuth 1984]</a>`: resolved from a shared bibliography page |
+| `xref:nope.adoc[]` | Hook declines, so acdc's default `nope.html` is written; the index pass reports it |
+| `NOTE:` admonition | Wrapped in `<div class="asguard-callout">` around acdc's own HTML, via `render_default_to_string` |
+| Admonitions inside a list item, an AsciiDoc table cell and an example block | All three wrapped: nested blocks go through the same dispatch |
+
+### Overhead (`asguard-spike hook-overhead spike/corpus`)
+
+14,000 pages, highlighting off so it doesn't hide the cost, single-threaded,
+best of 3, two separate runs:
+
+| Variant | Run 1 | Run 2 |
+|---|---|---|
+| No hooks installed | 1.449 s | 1.510 s |
+| Processor cloned per page, no hooks | 1.450 s | 1.518 s |
+| Hooks that decline everything (282,800 block calls) | 1.484 s | 1.471 s |
+| Site hooks (links and admonition wraps) | 1.514 s | 1.500 s |
+
+The differences are within run-to-run noise (about 4%). Neither the per-block
+virtual call nor cloning the processor per page is measurable. Output is
+byte-identical in size when no hook acts.
+
+### Design findings for the upstream proposal
+
+1. **`resolve_xref` needs the reference's source file.** A relative target
+   such as `../index.adoc` resolves against the file that contains the xref,
+   which can be an include. The prototype works around this by cloning the
+   `Processor` per page with page-specific hooks (free, as measured), but that
+   breaks for xrefs inside included files from other folders. The upstream
+   version should pass a request with the target, `local`, and the xref's
+   resolved source file (acdc already tracks this for `source_location`).
+2. **Streaming and string rendering both matter.** `render_default` streams;
+   `render_default_to_string` is what a MiniJinja `{{ default }}` needs. The
+   prototype builds the string with a capture sub-visitor that copies the
+   visitor's substitution, section-style and section-title state; an upstream
+   version should share one helper with acdc's existing capture code.
+3. **The block hook belongs in core, not HTML.** Interception at
+   `TraversalContext::visit_block` gives every backend the same seam; only the
+   `HookContext` implementation is backend-specific.
+4. **Validation stays separate.** When a hook declines, acdc writes its
+   default output (`nope.html`) without a warning, so broken links must be
+   reported by the SSG's index pass, as the plan already says.
+5. **Docinfo is never produced in embedded mode** (`HtmlVisitor::new` uses
+   `DocInfo::empty()`), so Asguard must read docinfo files itself.
+6. Not yet prototyped: inline overrides, `resolve_asset`, `index_anchor`, and
+   `convert_subtree` for book chunking.
+
+## 7. Recheck against upstream `main` (2026-12-04)
+
+Upstream `main` at `7921d373` (2026-12-03), 530 commits after `7d533021`:
+`acdc-parser` 0.11.0 plus unreleased changes, and the converter crates at 0.2.0.
+The ported spike was a scratch copy with the hooks code removed. It became
+`spike/` itself on 2026-12-05 (section 9).
+
+### Porting
+
+Apart from the hooks code, the spike needed only two changes:
+
+- `acdc_converters_html::Processor` is now `Converter`.
+- `parsed.document().header` is now a method, `.header()`.
+
+The include provider compiled unchanged, and the `ParseResult: Send`
+assertion still passes. The rest of the parser API moved to typed reads
+(`ParseResult::document()` returns a `DocumentRef`, and nodes are read through
+`*Ref` handles and `BlockKind`/`InlineKind`), so the real index pass should be
+written against that API. The concrete visitors are now crate-private.
+
+### Readiness
+
+Same results as section 2: 0 errors, 6 pages with recovered content, 18
+section levels out of sequence, 5 unresolved references, and the same 173
+literal attribute references (`{static}` 152, `{filename}` 20, `{fn-subl}` 1).
+No new warning kinds appeared on this content.
+
+### Scale
+
+Same 14,000-page corpus, 8 threads, warm file cache, highlighting on:
+
+| Measure | Oct (syntect, caching patch) | `7921d373` (giallo) |
+|---|---|---|
+| Parse, keeping every AST | 2.32 s | 1.82 s |
+| Render | 3.43 s | 1.44 s |
+| Peak memory | 1.78 GiB | 1.61 GiB |
+
+### Upstream issue drafts
+
+| Draft | Status |
+|---|---|
+| 01 syntect caching | Retired: giallo shares its registry per process |
+| 02 render hooks, 03 macros as nodes | Retired in favour of `02-pr504-extensions-feedback.md`, review feedback on PR #504 |
+| 04 `attribute-missing=warn` | Still valid. Include targets already honour the policy; body text doesn't |
+| 05 conceal local paths | Still valid, unchanged |
+| 06 include provider message | Still valid, unchanged |
+| 07 `source-highlighter` values | Still valid, rewritten for giallo |
+| 08 image reads (new) | `data-uri` and inline SVG bypass the include provider |
+
+### PR #504 against H1
+
+PR #504 (branch `nlopes-extension-foundation`, open, last updated 2026-12-03)
+adds registered block and inline macros, block styles, tree processors with
+checked edits, include processors, reference normalizers, native block
+renderers, docinfo hooks and text postprocessors.
+
+| H1 or P3 need | #504 |
+|---|---|
+| Wrap or replace a block's HTML | Yes, but HTML only offers paragraphs, listings and literal blocks to renderers. Admonition wrapping isn't possible |
+| Xref URLs relative to the containing file | Yes, through reference normalizers, which receive the source location |
+| Xref link text from the target's title | No: normalizers can only rewrite the target string |
+| `<<id>>` resolved against other pages | Unclear: normalizers run before the parser knows whether the page defines the ID |
+| Site macros with located attributes | Yes, as registered macros |
+| Validate unknown macro names | No: unregistered macros stay text |
+| Links in macro output | No: inline macros return text, bold, italic or a line break |
+
+### Other new things Asguard can use
+
+- `relfileprefix` and `relfilesuffix` now apply to file xrefs:
+  `-a relfileprefix=/ -a relfilesuffix=/` renders `xref:guide/install.adoc[]`
+  as `href="/guide/install/"`. Link text is still the path, so the link-text
+  rewrite is still needed.
+- New located warnings: `HeaderOnlyAttribute`, `AttributeNameNotNormalized`,
+  `UnsetAttributeValue`, and a `toc2` deprecation.
+- `max-attribute-value-size` as a caller attribute;
+  `with_compatibility_mode` (pin `Asciidoctor`); `with_force_local_file_xrefs`
+  for combined documents; `ParseResult::conditionals()`;
+  `DocumentRef::header_location()`.
+- HTML: `noheader`, `nofooter` and `nofootnotes` apply; `opts=nofollow` and
+  `opts=noopener`; interactive checklists. Open PRs #536 (`sectanchors`) and
+  #540 (`dark-mode=auto`) would suit a site theme. (Both merged later the same
+  day; see section 8.)
+- Release binaries now target glibc 2.28.
+
+## 8. Second recheck: `main` at `cab87f88f` (2026-12-04, evening)
+
+23 more commits on `main`, and PR #504 was rebased from `adb3d40c` to
+`ee1462c94`.
+
+### Porting, readiness and scale
+
+- The ported spike builds against `cab87f88f` with no changes.
+- Readiness on the real site: the same findings as at `7921d373`.
+- Scale, with both builds run alternately three times: parse 1.94–2.01 s
+  before and 1.96–2.21 s after; render 1.54–1.57 s before and 1.48–1.63 s
+  after. That's the same within noise. Peak memory is unchanged at about
+  1.6 GiB.
+
+### Upstream drafts
+
+| Draft | Status at `cab87f88f` |
+|---|---|
+| 04 `attribute-missing=warn` | Still valid, retested |
+| 05, 06 | Still valid; the code they cite is unchanged |
+| 07 `source-highlighter` values | Still valid, retested (20/20/20/20/0 spans). Line numbers updated. The new console changelog entry says "with `source-highlighter=giallo`", but `rouge` gives identical output |
+| 08 image reads | Still valid, retested. Correction: a `.txt` file is embedded as `data:image/txt`, not `application/octet-stream`. The type comes from the extension alone |
+| 02 #504 feedback | All five gaps unchanged at `ee1462c94`. Gap 3 now cites `list-of::` (below) |
+
+### PR #504 and the extension branches
+
+- #504 is still open (updated 2026-12-04). The rebase brought breaking edit-API
+  changes: documents are read-only, edits go through `DocumentEditor`, and the
+  owned tree is crate-private. Output hooks (renderers, docinfo hooks,
+  postprocessors) can now target a backend family or one variant, such as
+  `standard` or `semantic` HTML. Conversion now fails if the pipeline can't
+  write all its output.
+- Three example extensions are built on it: `nlopes-lists-extension`
+  (`list-of::image[]` and so on, from asciidoctor-lists),
+  `nlopes-terminal-extension` and `nlopes-diagram-extension` (PlantUML, Vega,
+  Salt and others). `list-of::` is a useful model for Asguard's
+  `pagelist::`: a deferred tree processor that builds links with
+  `InlineSpec::Display`. It also confirms the limits: `Display` only links
+  to elements of the same document, and the output is one paragraph with hard
+  breaks, not a list.
+
+### New on `main` that Asguard can use
+
+- **`sectanchors`** (#536): an empty `<a class="anchor">` self-link on each
+  heading; `sectanchors=after` puts it after the title. The plan said acdc
+  already supported this. It didn't before this commit. **`sectlinks` is still
+  not supported**: headings aren't wrapped in links.
+- **`:dark-mode: auto`** (#540): standalone pages follow the reader's
+  colour scheme. `highlight-style` takes a light/dark pair, such as
+  `github-light,github-dark` (the default with `auto`). Inline highlighting uses
+  CSS `light-dark()`, and class CSS uses `prefers-color-scheme`. Printed code
+  stays light. With `linkcss`, the page links `asciidoctor-auto-mode.css`.
+  Asciidoctor has no equivalent. Embedded output with inline highlighting
+  sets `color-scheme: light dark` on code blocks itself, so highlighted code
+  follows the reader's scheme under any theme. With class CSS, the generated
+  stylesheet does the same through `prefers-color-scheme`.
+- **Class-mode highlighted lines** now use the `syntax-hl` class instead of an
+  inline style. Regenerate `acdc-highlight.css` with the HTML.
+- **Discrete headings are reference targets.** They register generated IDs,
+  which follow `idprefix` and `idseparator` and get suffixes on duplicates. They
+  resolve by title (`<<A Discrete Heading>>`), and `=== Title [[id,text]]`
+  sets both the ID and the link text. October's build warned "invalid reference" for both forms; now both
+  resolve. The site index should record discrete heading IDs and titles too, or
+  cross-page xrefs to them will disagree with in-page ones.
+- **`== Title [[id]]`** sets the heading's ID, as in Asciidoctor.
+- **`sectids` unset** gives headings no ID, as in Asciidoctor. References to
+  them stay unresolved.
+- **Index-pass API:** `SectionRef::effective_id()`,
+  `DiscreteHeadingRef::effective_id()`, `SectionRef` equality and hashing by
+  node identity (including separate inclusions of the same section), and
+  `TocEntryRef::records_heading`.
+- **Write errors:** `Converter` output that can't be fully written now fails,
+  instead of silently truncating.
+- Console and terminal source blocks highlight only the commands, not the
+  prompts or the program output.
+- Roles split only on ASCII whitespace, as in Asciidoctor.
+
+## 9. Third recheck: `main` at `b43e560b2` (2026-12-05)
+
+- One new commit on `main`: #544, which drops an unused import from HTML-only
+  CLI builds. It affects nothing here.
+- PR #504 was rebased onto `cab87f88f` (now `e8e6a94f0`). The range-diff shows
+  only conflict resolution with the heading-ID changes. The extension sources
+  are identical to `ee1462c94`, and all five feedback gaps remain.
+- `refs/acdc` is now checked out on `main` at `b43e560b2`. The hooks prototype
+  and syntect patch are committed on `asguard-render-hooks-spike` as
+  `d8e2dbdaa`. Since `spike/` uses path dependencies on `refs/acdc`, it no
+  longer builds: it imports `Processor` and the prototype's `RenderHooks`.
+- The scratch port (`Converter` renames, `header()` accessor, `hooks` and
+  `hook-overhead` commands removed) builds against `refs/acdc` at `b43e560b2`
+  unchanged, and readiness on the real site gives the same findings.
+- **`spike/` is now the port.** `src/site_hooks.rs` is deleted, and
+  `main.rs` and `Cargo.lock` are replaced. `readiness`, `sandbox`,
+  `make-corpus` and `scale` work against `refs/acdc` on `main`. The `sandbox`
+  fixture gives the same records as in section 4. To rerun the hooks
+  prototype, check out `asguard-render-hooks-spike` in `refs/acdc` and restore
+  the old `spike/` code (not kept anywhere else, since `spike/` was untracked).
+
+## 10. Fourth recheck: `main` at `12812abef` (2026-12-09)
+
+#504 was split and merged: #551 (read-only document views), #565 and #566
+(parser extensions), #553 (converter and CLI hooks), and #554 (reference
+normalizers, restored after the #504 comment). The lists (#522) and terminal
+(#523) extensions are merged too. The diagram extension (#521) is still open.
+The #504 comment was posted on 2026-12-05 and answered on 2026-12-06; see
+`upstream-issues/02-pr504-extensions-feedback.md` for the status of each ask.
+
+### Porting, readiness and scale
+
+- `spike/` builds against `main` with no source changes, despite #551 making
+  the owned tree crate-private: the spike only reads through `ast` views. It
+  also built unchanged against the #553 branch tip before the merge.
+- Readiness on the real site gives the same findings as at `b43e560b2`
+  (identical output apart from timings).
+- Scale, alternating with the `b43e560b2`-equivalent build, two runs each:
+
+  | Build | Parse | Render | Peak |
+  |---|---|---|---|
+  | Before (#553 branch tip) | 1.87 s, 1.87 s | 1.48 s, 1.42 s | 1.74 GiB |
+  | `main` at `12812abef` | 1.94 s, 2.01 s | 1.33 s, 1.37 s | 1.74 GiB |
+
+  Parsing is within noise. Rendering is slightly faster, consistent with #547
+  (highlight themes resolved once per document).
+
+### #504 gaps
+
+| Gap | Status |
+|---|---|
+| 1. Renderers for every block kind | **Closed.** `BlockRenderer::with_contexts` takes any `BlockContext` (sections, admonitions, sidebars, tables, images and so on); undeclared blocks never reach `accepts`. `HtmlRenderHost::render_children` replaces a container's markup and keeps its content. Nested blocks are offered again |
+| 2. Conversion-time xref resolution | **Promised.** Normalizers are back with a `ReferenceContext` (target and location), but can't read the catalog or supply link text |
+| 3. Links in generated content | **Accepted for later.** No link variant in `InlineSpec` or `InlineMacroOutput`. The "list items" part of the ask was wrong: `BlockBuilder::unordered_list` already took `InlineSpec` |
+| 4. Unknown macro names | **Closed for block macros.** `OptionsBuilder::with_unknown_block_macro_warnings`, CLI `--warn-unknown-block-macros`. `pagelsit::posts[]` gives a located warning; registered names are skipped. The real site gives none. Inline macros aren't checked |
+| 5. Default output as a string | **Half done.** Converters capture through `CaptureOutput` instead of forking visitors, but the render host has no capture method |
+
+### New on `main` that Asguard can use
+
+- **Subtree rendering**: `Converter::convert_subtree_to_writer` and
+  `convert_subtree_to_string` render a section or a block range as embedded
+  HTML. Section and caption numbers, earlier attribute entries and footnote
+  numbers stay as in the whole document, and the part defines only the
+  footnotes it links to. This unblocks book chunking; xrefs into other chunks
+  still point at `#id`, so they need the resolver or post-processing.
+- **Reference normalizers** (`RegistryBuilder::register_reference_normalizer`)
+  see each reference's source location, including inside includes.
+- **`relfileprefix` and `relfilesuffix`** apply in every backend and use the
+  parsed xref syntax. With both set to `/`,
+  `xref:guide/install.adoc#prereqs[]` gives `/guide/install/#prereqs`. Empty
+  link text still shows the URL (`/guide/install/`).
+- **Shareable registrations**: catalogs, selections, block renderers and
+  docinfo hooks are `Send + Sync`. The HTML `Converter` still holds `Rc`
+  counters, so it stays one per thread.
+- `Registry::parse` takes the same `Options`, so the site include provider
+  works with extensions active. An empty registry still records title sources.
+- Docinfo hooks still apply to full documents only.
+
+### Upstream drafts
+
+Drafts 04, 05, 06 and 08 still reproduce (no relevant changes; `{product-nmae}`
+stays silent with `attribute-missing: warn`, `{docdir}` expands to a local path,
+the include warning still drops the provider message, `data-uri` still embeds
+`../outside.txt` as `data:image/txt`). Draft 07 wasn't retested: the CLI was
+built without `highlighting`.
+
+## 11. Fifth recheck: `main` at `c09d018db` (2026-12-13)
+
+56 commits since section 10: mostly parser API cleanup for `acdc-parser`
+0.12.0 (release PR #604, still open), plus safety fixes and timing reports.
+#504 closed on 2026-12-09 as superseded. None of its open asks has landed.
+
+### Porting, readiness and scale
+
+- The spike needed one change: `Options` no longer has a lifetime parameter.
+  `Cargo.lock` is refreshed for acdc's new dependencies.
+- Readiness gives the same findings as at `12812abef`. The `sandbox` fixture
+  gives the same records as in section 4.
+- Scale, alternating the two builds, three runs each, is unchanged within
+  noise:
+
+  | Build | Parse | Render | Peak |
+  |---|---|---|---|
+  | `12812abef` | 1.79, 1.73, 1.67 s | 1.40, 1.39, 1.43 s | about 1,740 MiB |
+  | `c09d018db` | 1.64, 1.72, 1.71 s | 1.30, 1.52, 1.43 s | about 1,740 MiB |
+
+- Extensions have a cost. Parse only, with unknown-macro warnings on in the
+  two extension rows, three runs each:
+
+  | Registry | Parse | Peak |
+  |---|---|---|
+  | None | 2.07, 1.86, 1.90 s | 1,670 MiB |
+  | One normalizer | 2.02, 2.28, 2.68 s | 2,089 MiB |
+  | A normalizer and a block macro | 2.23, 2.16, 2.29 s | 2,119 MiB |
+
+  The extra memory is consistent. The timings are noisy. The temporary switch
+  used for this isn't kept in the spike. With the normalizer and macro
+  registered, readiness findings on the real site don't change.
+
+### Extension API check
+
+`src/bin/extensions.rs` (run `cargo run --release --bin extensions
+fixtures/extensions`) uses the merged API the way the plan does:
+
+- The site include provider works alongside extensions, through
+  `with_extension_registry`.
+- The normalizer sees each authored xref with its own file, inside includes
+  too.
+- A deferred block macro produces links with `replace_placeholder` and then
+  `replace_source`. This works only in paragraphs, and xrefs added this way
+  skip the normalizer.
+- A theme wrapper split around `Next::render` applies to admonitions,
+  including one nested in a list item.
+- Each section renders separately with document-wide footnote numbers and the
+  same wrappers. Links to the other section stay `#id`.
+- `ParseResult` is `Send + Sync`, checked at compile time.
+
+### New on `main` that Asguard can use
+
+- `CompatibilityMode::attribute_references(text)` finds unescaped attribute
+  references with byte ranges, for the undefined-attribute lint.
+- Block nesting is limited to 12 (a parse error) and inline nesting to 8 (a
+  warning), both configurable. The real site hits neither.
+- Timings per parse stage and per extension.
+- Inline macros can return sequences, through the shared `InlineSpec`.
+
+### Upstream drafts
+
+All five still hold. I reran the examples in 04, 05, 07 and 08, and the
+`sandbox` fixture still shows 06. The drafts now cite `c09d018db`. Draft 07's
+table uses a rebuilt test document, so its span counts changed from 20 to 16.
+None is filed.
+
+### To watch
+
+- #604 and #605: parser 0.12.0 and its migration guide.
+- #617: reports much lower parser memory (1.47 GB to 136 MB retained for one
+  50 MB document). Re-measure scale when it merges.
+
+## 12. Sixth recheck: `main` at `b83eab077` (2026-12-18)
+
+110 commits since `c09d018db`. About 75 are PDF and LSP work (Typst layout reuse, preview caching), which Asguard doesn't use. The rest are #617 (merged 2026-12-18): compact storage for parsed documents, plus faster parsing, plain-text extraction and HTML rendering. The changelogs list only performance changes: "the read API and converters work as before".
+
+### Porting and readiness
+
+- `spike/` builds with **no changes**.
+- `readiness content` is identical: 0 errors, 6 pages with recovered content, 18 section-level warnings, 5 unresolved references, 111 pages without a title, 6 include problems, and 173 undefined attribute references.
+- `extensions fixtures/extensions` is identical: normalizer calls (inside the include too), `replace_source` links, admonition wrappers and section rendering.
+
+### Scale
+
+`scale corpus`, 14,140 pages (55.0 MiB), 8 threads, two runs each. `ASGUARD_SPIKE_EXTENSIONS=1` is new: it registers one no-op reference normalizer.
+
+| Variant | Parse | Peak after parse | Render | Peak after render |
+|---|---|---|---|---|
+| No extensions | 1.6–2.6 s | 541 MiB | 1.6 s | 627 MiB |
+| Extension registry (one no-op normalizer) | 2.1–2.8 s | 993 MiB | 2.4–4.0 s | 1,070 MiB |
+| Before #617 (`c09d018db`), no extensions | about 2 s | | about 1.5 s | about 1,740 MiB |
+| Before #617, one normalizer | | | | about 2,090 MiB |
+
+Without extensions, memory is down 2.8×. With extensions, it's down 2×, but the penalty grows to 1.7×. That's because `parse_file` builds the new compact `storage::Direct` only when `options.extensions.is_none()`: "an extension session can still edit the document". Parses with a registry are converted from the old tree at the end (`storage::Tree::from`), which is smaller than before but larger than direct storage. Rendering with a registry also looked slower, but the two runs differ by 1.6 s, so this needs a quieter measurement before it's a finding.
+
+### Gaps
+
+None of the plan's open gaps changed. There is no xref resolver, no host capture, no inline renderers, no `InlineSpec` links and no asset or index-anchor resolvers. #621–#623 and #627–#629 are still open (relabelled 2026-12-17/18).
+
+### To watch
+
+- Direct storage for parses with an extension registry, perhaps once the session has finished editing. Asguard always parses with a registry, so this is now its main memory cost. It's worth asking upstream whether this is planned before drafting an issue.
+
+## Still to do
+
+- Follow upstream drafts 04–09, filed as #621–#623 and #627–#629 (09 was split out of 05). The #504 comment (draft 02) is posted and
+  answered.
+- Theme compatibility spot checks: skipped for now.

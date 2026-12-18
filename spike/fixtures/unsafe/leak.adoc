@@ -1,0 +1,3 @@
+= Leak test
+
+home={user-home} docdir={docdir} docfile={docfile}

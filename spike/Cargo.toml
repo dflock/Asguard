@@ -1,0 +1,16 @@
+[package]
+name = "asguard-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+default-run = "asguard-spike"
+description = "Phase 0 spike for Asguard: readiness, scale and include provider checks against acdc"
+
+[dependencies]
+acdc-parser = { path = "../refs/acdc/acdc-parser" }
+acdc-converters-core = { path = "../refs/acdc/converters/core" }
+acdc-converters-html = { path = "../refs/acdc/converters/html", features = ["highlighting"] }
+rayon = "1"
+
+[profile.release]
+debug = 1
