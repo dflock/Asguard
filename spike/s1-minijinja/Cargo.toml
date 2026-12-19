@@ -1,0 +1,11 @@
+[package]
+name = "s1-minijinja"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Spike S1: can the blueprint theme's Jinja2 templates run in MiniJinja?"
+
+[dependencies]
+minijinja = { version = "3.1", features = ["json", "loop_controls", "debug"] }
+minijinja-contrib = { version = "3.1", features = ["datetime", "pycompat", "html_entities"] }
+serde_json = "1"

@@ -2,3 +2,5 @@ refs/*
 content/
 spike/target/
 spike/corpus/
+spike/s1-minijinja/target/
+spike/s1-minijinja/out/

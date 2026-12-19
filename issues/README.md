@@ -5,7 +5,7 @@ Each issue lists what it depends on. Spikes are time-boxed questions that block 
 
 ## Spikes
 
-- [S1](spikes/S1-blueprint-in-minijinja.md): Can `blueprint` run in MiniJinja? (blocks #10)
+- [S1](spikes/S1-blueprint-in-minijinja.md): Can `blueprint` run in MiniJinja? (blocks #10) **Done:** yes, with two template edits
 - [S2](spikes/S2-standalone-inline-html.md): Rendering inline content on its own as HTML (blocks #22)
 - [S3](spikes/S3-pelican-slugs.md): Do Pelican-compatible slugs come out identical? (blocks #21)
 - [S4](spikes/S4-word-count.md): Word Count from a Document (blocks #18)

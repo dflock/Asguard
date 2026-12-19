@@ -543,6 +543,80 @@ None of the plan's open gaps changed. There is no xref resolver, no host capture
 
 - Direct storage for parses with an extension registry, perhaps once the session has finished editing. Asguard always parses with a registry, so this is now its main memory cost. It's worth asking upstream whether this is planned before drafting an issue.
 
+## 13. Spike S1: `blueprint` in MiniJinja (2026-12-18)
+
+Question (`issues/spikes/S1-blueprint-in-minijinja.md`): can the site's Pelican theme run in MiniJinja, and what does the port involve? Code: `spike/s1-minijinja/` (MiniJinja and `minijinja-contrib` 3.1.0). Run it with `CARGO_TARGET_DIR=../target cargo run --release -- ../../refs/blueprint/templates --port`.
+
+The harness:
+- loads the 27 templates in `refs/blueprint/templates` (the 28th file is `unbundled-stylesheets.txt`);
+- uses Pelican's documented Jinja settings (`trim_blocks`, `lstrip_blocks`) but with MiniJinja's HTML autoescaping, which the plan intends;
+- enables `minijinja-contrib` (`striptags`) and `pycompat` (Python string methods such as `.split` and `.endswith`);
+- ports the 8 custom filters from `plugins/extra_jinja_filters` (in the site repository) to Rust;
+- renders the 12 page-level templates with a stub context shaped like Pelican's.
+
+### Result: yes, with two template edits
+
+| Run | Compile | Render |
+|---|---|---|
+| Templates as they are | 26 of 27; `base.html.j2:77` fails with `unknown statement assets` | All 12 fail, because they extend `base.html.j2` |
+| `{% assets %}` stripped, plus one rewrite (`--port`) | 27 of 27 | All 12 render |
+
+The port, in full:
+
+1. **Replace webassets' `{% assets %}…{% endassets %}`** (`base.html.j2:77–97`) with plain `<link>` tags to the copied CSS files. There's no bundling in v1.
+2. **Replace `self._TemplateReference__context.name`** (`base.html.j2:119`, the `<body class>`). It's a private Jinja2 attribute holding the template name, which MiniJinja doesn't have. Asguard passes the layout name as a variable (`template_name` in the spike).
+
+Everything else works as written: `extends`, blocks, `include` (including the dynamic `{% include article | index_template(...) %}`), `groupby('date.year')`, `sort(reverse=True)` and `sort(attribute=...)`, the `d` alias, `striptags`, `count`, `first`, `join`, and loop variables.
+
+### What the template data must provide
+
+This is the contract for #25. Pelican passes Python objects, and the theme relies on how they behave:
+
+- **Dates are objects**, with `year`, `month` and `day` attributes (for `groupby`), an `isoformat()` method (9 calls), and an ISO rendering by default.
+- **The paginator page has methods**: `has_previous()`, `has_next()`, `previous_page_number()` and `next_page_number()`, plus `number` and `object_list`.
+- **Tags and Categories** print as their name and have `url` and `slug`. They need `custom_cmp`: without it, `article.tags|sort` silently leaves them unsorted (`Sigur Rós` stayed before `music`). Equality (`cat == category`) works without it.
+- **Context variables Pelican provides implicitly**: `output_file` (`header.html.j2:32`, `link.endswith(output_file)`, which is an error when missing) and the template name.
+- **Pelican-named settings**: `SITENAME`, `SITEURL`, `ICONS`, `SITE_LINKS`, `LINKS`, `SOCIAL`, `HEADER_LINKS`, `INDEX_TEMPLATE_FOR_TAG`, `COLOPHON_*`, `DISPLAY_CATEGORIES_ON_MENU` and so on. The port can rename them to Asguard's `site` and `page` structure, or a compatibility layer can provide them. That decision belongs to #10 and #25.
+
+### Autoescaping
+
+Pelican doesn't autoescape, so the theme prints setting values raw. With MiniJinja's autoescaping:
+
+- **Page HTML** (`content`, `summary`, `toc`) must be passed as safe strings. Done that way, nothing is double-escaped.
+- **HTML-valued settings must be marked safe too.** The icon SVGs in the link lists came out as `&lt;svg&gt;` until the stub marked them safe; marking them safe brought every page to zero double-escaped fragments. That affects `ICONS`, the menu `icon` values (#24) and `COLOPHON_CONTENT`.
+- MiniJinja escapes `/` as `&#x2f;` inside attribute values (`href="https:&#x2f;&#x2f;…"`). It's valid HTML, but it changes the output byte-for-byte. That doesn't matter for the cutover gate, which compares URLs rather than HTML.
+- Filters that return HTML must return safe strings. The ported `archive_date_format`, `sidebar_date_format`, `rating` and `typogrify_amp` all do; `typogrify_amp` escapes its input first.
+
+### Custom filters
+
+All 8 are short and were ported in about 120 lines:
+
+| Filter | What it does |
+|---|---|
+| `archive_date_format` | `28<span class="day_suffix">th</span> May, 2023` |
+| `sidebar_date_format` | The same with the weekday (`Wed 21st September, 2022`); weekdays checked |
+| `month_name` | `5` becomes `May` |
+| `rating` | Star icons followed by `&#8239;4/5` |
+| `tagsort_name` | Sorts (Tag, Pages) pairs by name |
+| `tagsort_count` | Sorts (Tag, Pages) pairs by count, descending |
+| `typogrify_amp` | Wraps `&` in `<span class="amp">` |
+| `index_template` | Picks `index_item_<name>.html.j2` from `INDEX_TEMPLATE_FOR_TAG` |
+
+These are theme filters, not Asguard features. They need a home: either a small set of built-in filters in Asguard (date formatting with an ordinal suffix is common), or a theme extension mechanism, which the plan defers to the plugin phase. For v1, the simplest option is built-in filters with generic names and theme-supplied formats.
+
+`index_template` duplicates the plan's "most specific layout wins" lookup. #22 could replace it with a lookup by Tag (`index_item-til.html`), though the dynamic include works as it is.
+
+### Existing theme bugs found (Pelican has them too)
+
+- `period_archives.html.j2:9` prints `{{ date_month }}`, the list of articles, as the month heading. `archives.html.j2` uses `month|month_name`.
+- `period_archives.html.j2:8` groups `dates`, not `date_year`, so every year lists every month.
+
+### Not covered
+
+- Pelican's real output, compared side by side. Visual checks are part of the cutover gate (#31).
+- `analytics`, `disqus` and `twitter` templates beyond compiling: their settings are off on the live site.
+- Whitespace: compared with Pelican, trimming differs only where the templates use `-` modifiers, which they mostly don't. That isn't checked here and doesn't matter for the gate.
+
 ## Still to do
 
 - Follow upstream drafts 04–09, filed as #621–#623 and #627–#629 (09 was split out of 05). The #504 comment (draft 02) is posted and

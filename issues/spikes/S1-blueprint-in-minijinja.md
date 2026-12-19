@@ -2,11 +2,13 @@
 
 **Type:** spike · **Blocks:** [#10](../10-port-blueprint.md) · **Time box:** ½ day
 
+**Status:** done (2026-12-18). Yes: two template edits are needed, and the 8 filters are ported. See `spike/RESULTS.md` §13. The rest is folded into [#10](../10-port-blueprint.md).
+
 Spike code is thrown away. Findings go in a new section of `spike/RESULTS.md`, and decisions go in the plan.
 
 ## Question
 
-`refs/blueprint/templates` has 28 Jinja2 templates. They use standard tags apart from webassets' `{% assets %}` (twice, in `base.html.j2`), plus Pelican-specific filters. Before porting, find out what MiniJinja lacks and what each custom filter does.
+`refs/blueprint/templates` has 27 Jinja2 templates. They use standard tags apart from webassets' `{% assets %}` (twice, in `base.html.j2`), plus Pelican-specific filters. Before porting, find out what MiniJinja lacks and what each custom filter does.
 
 ## Method
 
