@@ -2,6 +2,8 @@
 
 **Type:** spike · **Blocks:** nothing · **Time box:** 2 hours
 
+**Status:** mostly answered (2026-12-20). After acdc's performance work, rendering with a registry took 1.61–1.66 s against 1.44–1.56 s without, over two runs each (`spike/RESULTS.md` §15). v1 no longer uses a registry (#14 uses the resolver). Run it properly only if U2 is raised.
+
 Spike code is thrown away. Findings go in a new section of `spike/RESULTS.md`, and decisions go in the plan.
 
 ## Question

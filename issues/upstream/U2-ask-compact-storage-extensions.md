@@ -1,10 +1,10 @@
 # U2: Ask about compact storage for parses with extensions
 
-**Type:** upstream conversation (no Asguard code) · **When:** Anytime; after S5
+**Type:** upstream conversation (no Asguard code) · **When:** Post-v1, when the site first needs site macros
 
 ## Why
 
-#617's compact storage is used only when `options.extensions.is_none()`. Asguard always parses with a registry, so it pays about 1.7× the memory (1,070 MiB versus 627 MiB for 14,000 pages).
+#617's compact storage is used only when `options.extensions.is_none()`. v1 parses without a registry, now that #14 uses the conversion-time resolver. Site macros will need one, and then Asguard pays about 1.7× the memory (1,064 MiB versus 631 MiB for 14,140 pages, 2026-12-20).
 
 ## Steps
 

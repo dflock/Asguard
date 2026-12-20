@@ -699,8 +699,71 @@ Summaries also contain links (34), code listings (26) and images (24). Pelican's
 
 The word budget is a site setting (`summary-words`, default 140, like Pelican). The cleaning pass runs on the result. The plain-text form, for `<meta name="description">`, is `InlineTextTransform` over the same blocks.
 
+## 15. Seventh recheck: `main` at `7a478781c` (2026-12-20)
+
+42 commits since `b83eab077`. The spike builds with no changes and no warnings. Readiness on `refs/content` is the same: 0 errors, 6 recovered pages, 18 `SectionLevelOutOfSequence`, 5 `UnresolvedReference`. The 6 include failures now have their own warning kind, `IncludeSource`. The new checks are in `spike/src/bin/recheck7.rs`:
+
+```sh
+cd spike && cargo run --release --bin recheck7 -- ../refs/content
+```
+
+### Upstream issues closed
+
+Five of the six issues filed from drafts 04–09 are closed. Only #628 (image reads for `data-uri` and inline SVG) is still open.
+
+| Issue | Draft | Fixed by | Checked on the site |
+|---|---|---|---|
+| #621 `attribute-missing=warn` in body text | 04 | #637 | With `attribute-missing=warn`, acdc reports 148 `MissingAttribute` warnings, each with a location: `{static}` 145, `{fn-subl}` 1, and two new ones, `{num_threads}` (a code span in `includes/posts/thanks-david-peter-sharkdp/hyperfine.adoc`) and `{content-goes-here}` (`using-asciidoc-for-blogging.adoc`). The 20 `{filename}` references sit inside `++` passthroughs, so they're correctly not attribute references. I didn't trace why `{static}` gives 145 warnings where the output has 152 occurrences. |
+| #622 caller `user-home`, concealed paths | 05 | #636, #640 | `with_conceal_paths(true)` gives `docdir` empty, `docfile=403.adoc` and `user-home=.`. Include resolution is unchanged. |
+| #623 provider error in include warnings | 06 | #644 | `WarningKind::IncludeSource { target, error }` carries the provider's error. |
+| #627 `source-highlighter` values | 07 | #632 | `none` and unset turn highlighting off. `giallo` and an empty value turn it on without a warning. **Any other name (`rouge`, `syntect`) turns it on and warns once per document.** |
+| #629 `docinfodir` confinement | 09 | #635 | Not checked; Asguard reads docinfo itself. |
+
+### The conversion-time xref resolver landed (#649)
+
+This is the resolver the maintainer promised on #504. `acdc_converters_core::Options::builder().reference_resolver(|xref| …)` takes a `Send + Sync + 'static` closure. The closure returns a `ReferenceResolution { url, text }`, or `None` for acdc's default output. How it behaves:
+
+- It's called for interdocument xrefs, and for local targets the document doesn't define. Targets the document defines never reach it.
+- Author-written link text always wins. `text` only fills empty link text, and `url` can be supplied on its own.
+- `xref.location().start().include_chain()` names the included files the xref came through, so a link inside a Partial can be resolved against the Partial's own folder.
+- It's set on the converter's options, once per `Converter`, and it isn't told which page is being converted. Asguard can either keep the current page in a thread-local, set before each conversion, or build a `Converter` per page. Building one takes 3.4 µs, because the highlighter loads lazily.
+
+**On the site:** the migration turns `link:++{filename}x.adoc++[text]` into `xref:x.adoc[text]`. A resolver with a thread-local current page, and a stand-in Site Model mapping source paths to Pelican URLs, resolved all 24 cross-page links to their dated URLs (`/blog/2013/05/29/better-figures-images-plugin-for-pelican/`). That includes the one inside `includes/posts/thanks-zachary-yedidia-zyedidia/micro.adoc`, which is resolved through the include chain. It needed no reference normalizer, no `relfileprefix` and no `relfilesuffix`.
+
+**What it means for Asguard:**
+
+- **v1 needs no extension registry at all.** The reference normalizer (#14) was v1's only extension. With the resolver mapping URLs at conversion time, parses use acdc's compact storage. At 14,140 pages, that's 543 MiB after parsing instead of 988 MiB, and 631 MiB after rendering instead of 1,064 MiB. The resolver also maps to any URL scheme directly, so Pelican's dated URLs need no target rewriting.
+- **Empty link text works across pages**, with the text taken from the Site Model (the title or reftext), as plan §4 wanted.
+- **`<<knuth84>>` on a page without that anchor** reaches the resolver too, so the docs-site case in plan §4 no longer waits on upstream.
+- **Book chunking:** in-book anchors whose chunk doesn't contain them can be sent to the right chapter page, but only if the chunk doesn't contain them. Subtree rendering keeps the whole document's catalog, so the resolver isn't consulted for in-document targets. That case still needs post-processing.
+- U1 (offer to write the resolver) is done upstream.
+
+### Other changes
+
+- **Speed:** parsing and preparing documents with extensions uses less time (#654, #655, `60a0babf7`). Memory with extensions is unchanged: compact storage is still used only without a registry (`acdc-parser/src/lib.rs:551`). Scale on 14,140 pages, two runs each:
+
+  | | Parse | Peak after parse | Render | Peak after render |
+  |---|---|---|---|---|
+  | No extensions | 1.41–1.46 s | 543 MiB | 1.44–1.56 s | 631–636 MiB |
+  | One no-op normalizer | 1.61–1.81 s | 988 MiB | 1.61–1.66 s | 1,064–1,069 MiB |
+
+  Rendering with a registry took 1.6 s, against 2.4–4.0 s on 2026-12-18. The slowdown S5 was asking about has mostly gone.
+- **Parser fixes that match Asciidoctor:**
+  - `<<Block Title>>` finds titled blocks with ids (#645).
+  - `= Guide [[top]]` sets the document id (#646).
+  - Invalid anchors such as `[[1abc]]` stay literal and warn (#648).
+  - Closing heading markers (`== Title ==`) warn (#647).
+  - `data:` image URIs are accepted (#651).
+  - Doubled formatting markers nest correctly (#620).
+  - Single-line `ifdef` accepts brackets (#619).
+  - Unclosed brackets no longer take cubic time (#631).
+  - `ifeval` follows Asciidoctor 2.0.26 (#659–#665).
+  
+  None of them changes anything on `refs/content`: no closing markers, no `ifeval`, and the same warnings as before.
+- **#638** restructured document storage internally. The public API Asguard uses is unchanged.
+- Still not there: capture of default output on the render host, inline renderers, links in `InlineSpec`, asset and index-anchor resolvers, an entry point for rendering inlines on their own (U3), and #628.
+
 ## Still to do
 
-- Follow upstream drafts 04–09, filed as #621–#623 and #627–#629 (09 was split out of 05). The #504 comment (draft 02) is posted and
-  answered.
+- Follow #628 (draft 08), the last open issue from drafts 04–09. #621–#623, #627 and #629 closed on 2026-12-18 and 2026-12-19 (§15). The #504 comment (draft 02) is posted and answered, and its resolver landed as #649.
 - Theme compatibility spot checks: skipped for now.

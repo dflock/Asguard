@@ -9,7 +9,7 @@ Each issue lists what it depends on. Spikes are time-boxed questions that block 
 - [S2](spikes/S2-standalone-inline-html.md): Rendering inline content on its own as HTML (blocks #22) **Done:** titles are plain text in v1; summary rule decided
 - [S3](spikes/S3-pelican-slugs.md): Do Pelican-compatible slugs come out identical? (blocks #21)
 - [S4](spikes/S4-word-count.md): Word Count from a Document (blocks #18)
-- [S5](spikes/S5-extension-render-cost.md): Is rendering slower with an extension registry? (blocks nothing)
+- [S5](spikes/S5-extension-render-cost.md): Is rendering slower with an extension registry? (blocks nothing) **Mostly answered:** the slowdown has mostly gone, and v1 uses no registry
 
 ## M1: every Page renders
 
@@ -29,9 +29,9 @@ Each issue lists what it depends on. Spikes are time-boxed questions that block 
 
 - [#12](12-site-model.md): Owned Site Model and Indexing (after #7, #5)
 - [#13](13-urls.md): URL computation (after #12)
-- [#14](14-reference-normalizer.md): Reference normalizer for xref URLs (after #13)
+- [#14](14-reference-normalizer.md): Reference resolver for xref URLs (after #13, #12)
 - [#15](15-validation-check.md): Validation and `asguard check` (after #12, #13, #6)
-- [#16](16-lints-and-strict.md): Undefined-attribute and inline-macro lints, `--strict` (after #12, #6)
+- [#16](16-lints-and-strict.md): Undefined-attribute warnings, inline-macro lint, `--strict` (after #12, #6)
 - [#17](17-index-json.md): `asguard index --json` (after #12)
 - [#18](18-word-count.md): Word Count and reading time (after #12, S4)
 
@@ -56,6 +56,6 @@ Each issue lists what it depends on. Spikes are time-boxed questions that block 
 
 ## Upstream
 
-- [U1](upstream/U1-offer-xref-resolver.md): Offer to write the xref resolver (before the docs-site phase)
-- [U2](upstream/U2-ask-compact-storage-extensions.md): Ask about compact storage for parses with extensions (anytime, after S5)
+- [U1](upstream/U1-offer-xref-resolver.md): Offer to write the xref resolver **Done upstream:** #649
+- [U2](upstream/U2-ask-compact-storage-extensions.md): Ask about compact storage for parses with extensions (post-v1, with site macros)
 - [U3](upstream/U3-ask-inline-html.md): Ask for a way to render inlines on their own (post-v1, when a title needs HTML)

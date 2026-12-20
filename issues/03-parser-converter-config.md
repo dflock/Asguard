@@ -11,10 +11,14 @@ acdc's library defaults (`Secure`) are wrong for an SSG, so every setting is exp
 - Parser `Unsafe` with the site include provider; converter `Unsafe`, embedded.
 - Locked attributes (`with_attributes`) and defaults (`with_defaults`) exactly as in the plan's table, including `data-uri!` and `docinfodir`.
 - `CompatibilityMode::Asciidoctor`, unknown block-macro warnings on, include budget from `site.toml`.
+- `with_conceal_paths(true)`; `attribute-missing=warn` as a default; `source-highlighter=giallo` as a default (any other name warns on every page since acdc #632).
 - `SOURCE_DATE_EPOCH` for reproducible builds.
 - One `Converter` per rayon thread; shared `Send + Sync` registrations.
+- No extension registry unless the site has site macros (none in v1), so parses use compact storage.
 
 ## Done when
 
+- Output contains no build-machine paths (`docdir`, `docfile`, `user-home`).
+- A page with a source block and no highlighter attribute builds with no warnings.
 - A test page that tries to override each locked attribute keeps the site's value.
 - Two builds with the same `SOURCE_DATE_EPOCH` produce identical output.
