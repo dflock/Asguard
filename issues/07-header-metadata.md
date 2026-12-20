@@ -9,6 +9,7 @@ Page metadata comes from the AsciiDoc header, not front matter.
 ## Scope
 
 - Title and subtitle; author from the header or the site default.
+  - The Page title is plain text from `InlineTextTransform` (`rendered()`, `decode_char_refs(true)`). acdc splits titles at the last `: `, so join the subtitle back on: `Review: Florence + the Machine Gig…` would otherwise become `Review` (S2).
 - `page-*` attributes from the header only, exposed without the prefix.
 - Lifecycle dates: `:page-draftdate:`, `:page-pubdate:`, `revdate` from `:revdate:` or the revision line; parse with times and offsets, converted to the site timezone.
 - `:description:` and `:keywords:`; `:keywords:` as the fallback for Tags.

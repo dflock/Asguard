@@ -2,6 +2,8 @@
 
 **Type:** spike · **Blocks:** [#22](../22-listings.md) · **Time box:** 1 day
 
+**Status:** done (2026-12-19). acdc has no inline entry point, and v1 doesn't need one: plain text from `InlineTextTransform` matches acdc's heading HTML for all 139 titles. Summaries follow the plan's rule with a 140-word budget, two extra rules and an HTML cleaning pass. See `spike/RESULTS.md` §14, plan §3 "Page summaries" and "Page titles", and [U3](../upstream/U3-ask-inline-html.md).
+
 Spike code is thrown away. Findings go in a new section of `spike/RESULTS.md`, and decisions go in the plan.
 
 ## Question

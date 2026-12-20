@@ -617,6 +617,88 @@ These are theme filters, not Asguard features. They need a home: either a small 
 - `analytics`, `disqus` and `twitter` templates beyond compiling: their settings are off on the live site.
 - Whitespace: compared with Pelican, trimming differs only where the templates use `-` modifiers, which they mostly don't. That isn't checked here and doesn't matter for the gate.
 
+## 14. Spike S2: titles and summaries for Listings (2026-12-19)
+
+Question (`issues/spikes/S2-standalone-inline-html.md`): Listings, menus and Feeds show Page titles. Can a title's inlines be rendered as HTML on their own? And how should Listing summaries be chosen? Code: `spike/src/bin/titles.rs` and `spike/src/bin/summaries.rs`, against acdc `b83eab077`:
+
+```sh
+cd spike
+cargo run --release --bin titles -- ../refs/content
+cargo run --release --bin summaries -- ../refs/content ~/Projects/duncanlock.net/published_output
+```
+
+### Titles: there's no inline entry point, and v1 doesn't need one
+
+acdc has no public way to render inlines on their own. Subtree rendering takes sections and runs of top-level blocks. `HtmlRenderHost::title` renders a block's title, but only inside a block renderer, and the document title isn't a block. The rendering functions in `inlines.rs` are `pub(crate)`.
+
+The spike tried three ways:
+
+| Way | How | Result |
+|---|---|---|
+| `full` | Convert the page without `embedded`, then cut the `<h1>` out of `<div id="header">` | Correct HTML. It renders the whole page a second time, which on this site costs as much as the body render. It depends on the frame's markup. |
+| `mini` | Parse a document of just the title line and the header's attribute entries, then do the same | The same output as `full` on all 139 titles, at about a tenth of its cost (6 ms for the site). It still depends on the frame's markup. |
+| `text` | `InlineTextTransform::default().rendered().decode_char_refs(true)` on the title, and let the template escape it | Plain text with the typographic replacements applied (`—`, `…`, `’`, `©`). |
+
+**On `refs/content`, `text` is the same as acdc's heading HTML for all 139 titled pages**, once the character references are decoded. The only difference is the zero-width space acdc puts after an ellipsis. No title uses inline formatting. 28 titles use characters that need escaping or replacing: `&` 19 times, plus `--`, `...` and apostrophes. `text` handles all of them.
+
+The titles with markup that the spike made up show what title HTML would cost in a Listing:
+
+- `code`, emphasis, `#mark#`, `^sup^` and `~sub~`: `text` loses the formatting and keeps the words.
+- **Links and xrefs**: `full` puts an `<a>` inside the Listing's own `<a>`, which is invalid HTML. Title HTML for a Listing needs links rendered as their text, as the TOC does with `toc_mode`. acdc doesn't offer that outside the TOC.
+- **Footnotes**: `full` renders a link to `#_footnotedef_1`, which doesn't exist on a Listing page. `text` gives `[1]`.
+- **Anchors** (`[[id]]`): `full` repeats the id on every page that shows the title.
+- `pass:[<b>…</b>]` passes through in both ways, as raw HTML. In `text` the template escapes it, so it shows as literal tags, which is arguably right for a `<title>` element.
+
+Two traps for #12 and #25:
+
+- **acdc splits titles at the last `: `**, as Asciidoctor does. 23 pages have a subtitle (`Review: Florence + the Machine Gig…`). `header.title()` on its own gives `Review`. A Page's title is the title, then `: `, then the subtitle. The `<h1>` does this already.
+- **Attribute references in the title aren't resolved** if the attribute is set below the title line in the header. `= Attribute {product} in a title` followed by `:product: Asguard` keeps `{product}`. I believe Asciidoctor resolves it, but couldn't check because the local Asciidoctor doesn't run. No title on this site uses an attribute, so it doesn't affect v1.
+
+**Decision for v1:** a Page's title is plain text from `InlineTextTransform`, as above, with the subtitle joined on. Templates escape it. Title HTML waits until a Page needs it; if one does before acdc has an entry point, use `mini`. The ask is [U3](../issues/upstream/U3-ask-inline-html.md).
+
+### Summaries: the plan's rule, with a word budget and two fixes
+
+What Pelican does: `SUMMARY_MAX_LENGTH = 140`. Pelican cuts the content HTML after 140 words, whatever comes next, including section headings and images. TILs use the theme's `index_item_minimal`, which shows `:summary:` and never the summary itself.
+
+What the plan says: `:description:`, then an `[abstract]` block, then the preamble cut at a block boundary.
+
+On the 66 published posts:
+
+- No post has `:description:`, and no post has an `[abstract]` block. `:summary:` (6 posts, which migrate to `:description:`) is on drafts and TILs only. In v1, the preamble is the summary.
+- 8 posts open with a `[.lead]` paragraph: one written as a summary.
+- **The rule used:** take whole top-level blocks of the preamble while the total stays within 140 words; always take the first one. 36 preambles fit whole, 28 are cut and 2 posts have no preamble.
+- **Length:** Pelican's summaries are 130–150 words. With the rule, the median is about 110 words, and none go over 140. Some are much shorter, because their preamble is short: `sci-fi-short-stories…` has 25 words, its `[.lead]`, where Pelican ran on into the first section and its image. That's arguably better. It's the author's own summary, without a stray heading.
+
+Two cases need a rule the plan doesn't have:
+
+1. **No preamble** (2 posts: `better-figures-images-plugin-for-pelican`, `how-i-compress-png-files-on-this-website`). Both start with a section. Fall back to the first section's blocks, without its heading, with the same budget. Pelican shows that heading and text.
+2. **A preamble whose first block is a figure** (`magic-phone-numbers…`). The rule takes only the figure, because the next paragraph is too long, so the summary is a picture and its caption. The fix is to always take blocks up to and including the first paragraph, even if that goes over the budget.
+
+Summary HTML from `convert_subtree_to_string` also needs a cleaning pass before it goes on a Listing page. Three posts' summaries have one of these problems:
+
+- **Footnote definitions:** a subtree ends with the definitions of the footnotes it references. On a Listing page each summary adds its own `<div id="footnotes">`, and their ids repeat.
+- **`#` links:** footnote references and in-page xrefs point at `#id`, which isn't on the Listing page. Pelican's summary for `a-marvellous-incomplete-compendium…` has the same 6 broken links today.
+- **Element ids** from the summary repeat on every Listing page that shows it.
+
+The fix is a small HTML rewrite of each summary, using an HTML rewriter such as `lol_html` rather than regular expressions:
+
+- remove the footnotes `<div>`;
+- point `href="#…"` at the Page's URL, so footnote references go to the footnote on the Page, whose numbers are document-wide;
+- remove `id` attributes.
+
+The conversion-time xref resolver ([U1](../issues/upstream/U1-offer-xref-resolver.md)) would make the second step unnecessary.
+
+Summaries also contain links (34), code listings (26) and images (24). Pelican's summaries contain the same, and the theme handles them.
+
+**Decision:** the summary is the first of these that exists:
+
+1. `:description:`;
+2. an `[abstract]` block;
+3. the preamble's top-level blocks, as many as fit in 140 words, but always up to and including the first paragraph;
+4. if there's no preamble, the first section's blocks, chosen the same way.
+
+The word budget is a site setting (`summary-words`, default 140, like Pelican). The cleaning pass runs on the result. The plain-text form, for `<meta name="description">`, is `InlineTextTransform` over the same blocks.
+
 ## Still to do
 
 - Follow upstream drafts 04–09, filed as #621–#623 and #627–#629 (09 was split out of 05). The #504 comment (draft 02) is posted and

@@ -6,7 +6,7 @@ Each issue lists what it depends on. Spikes are time-boxed questions that block 
 ## Spikes
 
 - [S1](spikes/S1-blueprint-in-minijinja.md): Can `blueprint` run in MiniJinja? (blocks #10) **Done:** yes, with two template edits
-- [S2](spikes/S2-standalone-inline-html.md): Rendering inline content on its own as HTML (blocks #22)
+- [S2](spikes/S2-standalone-inline-html.md): Rendering inline content on its own as HTML (blocks #22) **Done:** titles are plain text in v1; summary rule decided
 - [S3](spikes/S3-pelican-slugs.md): Do Pelican-compatible slugs come out identical? (blocks #21)
 - [S4](spikes/S4-word-count.md): Word Count from a Document (blocks #18)
 - [S5](spikes/S5-extension-render-cost.md): Is rendering slower with an extension registry? (blocks nothing)
@@ -58,3 +58,4 @@ Each issue lists what it depends on. Spikes are time-boxed questions that block 
 
 - [U1](upstream/U1-offer-xref-resolver.md): Offer to write the xref resolver (before the docs-site phase)
 - [U2](upstream/U2-ask-compact-storage-extensions.md): Ask about compact storage for parses with extensions (anytime, after S5)
+- [U3](upstream/U3-ask-inline-html.md): Ask for a way to render inlines on their own (post-v1, when a title needs HTML)

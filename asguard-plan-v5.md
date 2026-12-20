@@ -247,7 +247,18 @@ The `= Title`, author line, revision line and `:attribute:` entries are the meta
 
 ### Page summaries — *acdc*
 
-Listings, feeds, search and `<meta name="description">` take, in order: `:description:`, an `[abstract]` block, or the preamble truncated at a block boundary. Summaries render through the normal pipeline; `InlineTextTransform` gives the plain-text form.
+Listings, search and `<meta name="description">` take the first of these that exists:
+
+1. `:description:`;
+2. an `[abstract]` block;
+3. the preamble's top-level blocks, as many as fit in the site's `summary-words` budget (default 140, like Pelican), but always up to and including the first paragraph;
+4. if there's no preamble, the first section's blocks, without its heading, chosen the same way.
+
+Summaries render through the normal pipeline with subtree rendering. Then an HTML rewrite removes the footnotes `<div>` and `id` attributes, and points `#` links at the Page's URL. `InlineTextTransform` gives the plain-text form. Feeds carry full content (`RSS_FEED_SUMMARY_ONLY = False`). See `spike/RESULTS.md` §14.
+
+### Page titles — *acdc*
+
+A Page's title is plain text: `InlineTextTransform` with `rendered()` and `decode_char_refs(true)`, over the title and, if acdc split one off at the last `: `, `: ` plus the subtitle. Templates escape it. On the author's site it matches acdc's heading HTML for every page. acdc has no entry point for rendering inlines on their own, so title HTML (with `code` or emphasis) waits for one ([U3](issues/upstream/U3-ask-inline-html.md)). Until then, the fallback is to render a one-line document of the title and its header attributes, and take its `<h1>`.
 
 ### Layered attributes — *acdc*
 
