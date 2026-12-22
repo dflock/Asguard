@@ -2,6 +2,8 @@
 
 **Type:** spike · **Blocks:** [#21](../21-taxonomies-slugs.md) · **Time box:** ½ day
 
+**Status:** done (2026-12-20). The `slug` crate gives Pelican's slug for all 166 Tags and 7 Categories (169 distinct strings), and matches every published Tag and Category URL. Use `slug::slugify`, with no override table. For new values its output differs from Pelican's on punctuation, `_` and emoji, and that output is preferred. See `spike/RESULTS.md` §16.
+
 Spike code is thrown away. Findings go in a new section of `spike/RESULTS.md`, and decisions go in the plan.
 
 ## Question

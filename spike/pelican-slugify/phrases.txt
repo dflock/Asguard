@@ -1,0 +1,283 @@
+# Phrases for checking Pelican's slugify. One per line; '#' lines are comments.
+
+# Every Tag and Category name in refs/content (Drafts included), 2026-12-20
+alac
+Andrew Gallant
+animal welfare
+Anthony Fu
+apache
+apt
+asciidoc
+asciidoctor
+audio
+aws
+backend
+bash
+blog
+books
+bots
+british columbia
+btrfs
+build
+camping
+canada
+car free
+centos
+coding
+colitis
+Commodore Ballroom
+compositing
+compression
+compton
+computing
+config
+consumption
+convert
+copyright
+cron
+css
+David Peter
+debian
+design
+development
+diet
+dillo
+disruption
+drawing
+dreamhost
+economics
+environment
+family
+farming
+fat32
+fermentation
+filesystems
+finance
+firefox
+flac
+Florence + the Machine
+fodmap
+food
+foss
+frontend
+funding
+games
+gardening
+gemini
+gemtext
+gig
+git
+Gogol Bordello
+government
+gratitude
+green
+health
+history
+home & garden
+hosting
+howto
+imagemagick
+images
+inkscape
+javascript
+jinja
+jpeg
+kayaking
+keto
+Kraftwerk
+labstr
+life
+linux
+lxde
+makers
+meditation
+Morcheeba
+music
+my-pelican-plugins
+Neil Gaiman
+Nick Cave & Warren Ellis
+ninja
+opendata
+opensource
+optimization
+Orpheum Theatre
+patents
+Paweł Kuna
+pdf
+pelican
+personal
+plugin
+png
+politics
+posts
+powershell
+python
+Queen Elizabeth Theatre
+rant
+read aloud
+recipe
+reddit
+religion
+research
+retro
+review
+Rogers Arena
+s3
+scd
+science
+scraping
+scrapy
+seo
+Sigur Rós
+siteguide
+skiing
+software-development
+software
+sonos
+space
+speedrunning-computer-games-history
+stack overflow
+startups
+statistics
+stats
+sunshine coast
+svg
+sysadmin
+tech
+telephony
+The Commodore Ballroom
+things
+thunar
+til
+transparency
+travel
+tutorial
+udf
+uk
+unix
+vancouver
+virtualbox
+virtualenv
+vite
+voip
+vscode
+vuejs
+web
+windows
+work
+writing
+wtf
+xfce
+xubuntu
+Zachary Yedidia
+
+# Names and words in other scripts (from spike S3)
+Björk
+Motörhead
+Sigur Rós
+Mötley Crüe
+Ólafur Arnalds
+Dvořák
+Łódź
+Straße
+Ærøskøbing
+Señor Coconut
+François Truffaut
+Søren Kierkegaard
+İstanbul
+Ελληνικά
+Москва
+Чайковский
+日本語
+東京
+한국어
+中文
+Ναι
+Café & Bar
+C++
+C#
+F#
+.NET
+Node.js
+Vue.js
+rock'n'roll
+AT&T
+Q&A
+50% off
+½ price
+x²
+™ Brand
+£10
+€5
+naïve
+coöperate
+Zoë
+Jalapeño
+piñata
+smörgåsbord
+Ⅻ
+ﬁnance
+Ǆemal
+ŉ
+ẞ
+ß
+😀 emoji
+🎸 guitar
+a — b
+a – b
+“quoted”
+it’s
+Ångström
+Œuvre
+Þór
+ð
+Đorđe
+Lech Wałęsa
+Nguyễn
+Tiếng Việt
+हिन्दी
+العربية
+עברית
+ไทย
+
+# Punctuation
+snake_case tag
+kebab-case tag
+double--hyphen
+ leading and trailing spaces 
+multiple   inner    spaces
+trailing hyphen-
+-leading hyphen
+dots.in.the.middle
+slash/separated/words
+back\slash
+colon: subtitle
+question? mark!
+"double quotes"
+(parenthesised)
+[bracketed]
+{braced}
+hash #tag
+at @handle
+version 1.2.3
+50/50
+3:2 aspect ratio
+1,000 words
+email@example.com
+https://example.com/path
+C++ & C#
+Rust 🦀
+apostrophe's
+it’s curly
+en – dash
+em — dash
+ellipsis…
+« guillemets »
+„German quotes“
+
+# HTML and entities (Pelican strips tags and unescapes entities first)
+<em>emphasised</em> title
+Ben &amp; Jerry
+&lt;tag&gt;
+caf&eacute;
+&#8220;numeric&#8221; quotes

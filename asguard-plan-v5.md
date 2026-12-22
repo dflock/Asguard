@@ -60,7 +60,7 @@ A throwaway script in `tools/migrate-pelican/` rewrites the content on a branch 
   - paginated Listings at `{name}{number}.html`, with an orphan threshold of 1.
 
   Clean URLs, if wanted, are a later change made with Aliases.
-- **Slugs** follow Pelican's rules: transliterate (`Sigur Rós` becomes `sigur-ros`), lowercase, drop punctuation, and collapse spaces and hyphens into one `-`. A Taxonomy value is identified by its slug. Its display name is its most common spelling, and differing spellings give a warning.
+- **Slugs** come from the `slug` crate: transliterate (`Sigur Rós` becomes `sigur-ros`), lowercase, and turn every other run of characters into one `-`. It gives Pelican's slug for every Tag and Category on the site, so no existing URL changes. Asguard doesn't copy Pelican's rules for new values: `Node.js` becomes `node-js` where Pelican gives `nodejs` (`spike/RESULTS.md` §16). A Taxonomy value is identified by its slug. Its display name is its most common spelling, and differing spellings give a warning.
 - **Redirect Rules** in `site.toml` have a status (301, 302 or 410) and an exact or prefix match. They are separate from Aliases, which belong to a Page. Their targets are validated. Chains are flattened to one hop with a warning, and loops are errors.
 - **`.htaccess`** stays the site's own file, used as a template. Asguard replaces one marked block in it with the generated Aliases and Redirect Rules. The `ErrorDocument` lines are unchanged, and the 403, 404 and 410 pages stay Unlisted Pages. The built-in `404.html` is generated only when no Page fills that role.
 

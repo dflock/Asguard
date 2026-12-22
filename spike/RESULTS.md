@@ -763,6 +763,72 @@ This is the resolver the maintainer promised on #504. `acdc_converters_core::Opt
 - **#638** restructured document storage internally. The public API Asguard uses is unchanged.
 - Still not there: capture of default output on the render host, inline renderers, links in `InlineSpec`, asset and index-anchor resolvers, an entry point for rendering inlines on their own (U3), and #628.
 
+## 16. Spike S3: Pelican-compatible slugs (2026-12-20)
+
+Question (`issues/spikes/S3-pelican-slugs.md`): do Tag and Category slugs computed in Rust match Pelican's, so their URLs don't change? Code: `spike/src/bin/slugs.rs`, the Rust slug function, which reads values on stdin and prints slugs. The Python side was a scratch script that used Pelican's own code. To rerun it, build a Python 3.12 environment with `pelican==4.11.0` and `unidecode==1.4.0`, the versions in the site's `uv.lock`. The site's own `.venv` is currently empty, after a `uv sync` under Python 3.14 failed.
+
+### Pelican's rules, from its source
+
+- **The steps:** `pelican.utils.slugify` runs MarkupSafe `striptags`, which also unescapes entities. Then it applies NFKC, `unidecode`, four regex substitutions (drop `[^\w\s-]`, trim, collapse `[-\s]+` into `-`), lower case and `strip()`.
+- **Settings:** Tags and Categories use `SLUG_REGEX_SUBSTITUTIONS` unless `TAG_` or `CATEGORY_REGEX_SUBSTITUTIONS` is set. The site sets none of them, nor any `SLUGIFY_*` setting.
+- **Identity:** a Tag or Category is hashed and compared by its slug.
+- **Metadata:** the site's `asciidoc_reader` reads `:key:` lines anywhere in the file, not just in the header. Pelican splits Tags on `;` if there is one, otherwise on `,`.
+- **Categories from folders:** `USE_FOLDER_AS_CATEGORY` takes the file's immediate folder. Every post in a nested folder (`posts/tech/til/`, `posts/tech/thanks/`, `posts/home & garden/til/`) sets `:category:` explicitly, so the folder under `posts/` gives the same answer. The 6 Drafts directly in `posts/` would get the Category `posts` from Pelican.
+- **Page slugs:** all 139 Pages and posts have an explicit `:slug:`, so v1 never computes one from a title.
+
+### Result: identical on the site
+
+The scratch script ran the site's real reader over `refs/content` and gave 418 Tag and 132 Category assignments. That's 166 Tags and 7 Categories, Drafts included. Four Category names are also Tags, so there are 169 distinct strings.
+
+- The Rust function (`striptags` with full HTML entity decoding, NFKC, `deunicode_with_tofu(value, "")`, the same substitutions, lower case and trim) gives **Pelican's slug for all 169 strings**, so for every Tag and Category. That includes `Sigur Rós` → `sigur-ros`, `Paweł Kuna` → `pawel-kuna`, `Florence + the Machine` → `florence-the-machine`, `Nick Cave & Warren Ellis` → `nick-cave-warren-ellis` and `home & garden` → `home-garden`.
+- **Compared with what's live:** all 165 Tag pages and all 4 Category pages in `published_output` are in the computed set. The other files there are pagination pages (`howto2.html`, `tech2.html`…). The computed extras are Drafts, plus `firefox`, whose TIL post seems to postdate that copy of the output.
+- No Tag has two spellings with the same slug, so the "most common spelling" rule isn't exercised yet.
+
+### Stress test: where the transliterators differ
+
+58,903 single characters (every assigned code point in the BMP, plus the symbol and emoji planes, each written as `a<c>b`), plus 69 realistic words in many scripts. Each Rust option is compared with Pelican:
+
+| Transliterator | Differences | Pelican drops it, the crate maps it | Genuine disagreements | Realistic words wrong | Site values wrong |
+|---|---|---|---|---|---|
+| `deunicode` 1.6.2 | 13,330 | 13,140 | 190 | 2 (emoji) | 0 |
+| `unidecode` crate 0.3.0 | 10,403 | 10,070 | 333 | 0 | 0 |
+| `any_ascii` 0.3.3 | 41,073 | 13,208 | 27,865 | 11 | 0 |
+
+- **`deunicode`** maps 13,140 characters that Python's `unidecode` has no entry for and drops. Those are mostly CJK, plus scripts such as Vai, Tai, Ethiopic and Coptic. The genuine disagreements are:
+  - Japanese kana: `し`, `ち` and `つ` give `si`, `ti` and `tu` where `unidecode` gives `shi`, `chi` and `tsu`;
+  - Hebrew (`כ` gives `k`, not `kh`);
+  - 5 Chinese characters, and Ukrainian `Є` (`e`, not `ie`);
+  - newer currency signs, chess and card symbols, and Braille;
+  - **emoji**: `unidecode` drops them, while `deunicode` names them (`😀 emoji` gives `grinning-emoji`, not `emoji`).
+
+  Every Western European name in the test matches: `Björk`, `Dvořák`, `Łódź`, `Straße`, `Ærøskøbing`, `Søren`, `Đorđe`, `Lech Wałęsa`, `Nguyễn` and others.
+- **The `unidecode` crate** is a port of older tables. It agrees on all 69 words, emoji included, but drops about 70 Latin letters that both Python and `deunicode` map (`ᴀ`, `ᵬ`, `Ɐ`…). It's also unmaintained.
+- **`any_ascii`** has different romanisation rules and is far off.
+
+**Off-the-shelf slug crates** (`SLUG_CRATE=slug` or `SLUG_CRATE=slugify-rs`): both are built on `deunicode`, and both get all 169 site strings right. They differ from Pelican on 10 of the 69 words, because they turn every non-alphanumeric character into a separator, where Pelican deletes punctuation and keeps `_`:
+
+| Value | Pelican | `slug` 0.1.6 / `slugify-rs` 0.0.3 |
+|---|---|---|
+| `Node.js` | `nodejs` | `node-js` |
+| `rock'n'roll`, `it’s` | `rocknroll`, `its` | `rock-n-roll`, `it-s` |
+| `AT&T`, `Q&A` | `att`, `qa` | `at-t`, `q-a` |
+| `½ price` | `12-price` | `1-2-price` |
+| `snake_case tag` | `snake_case-tag` | `snake-case-tag` |
+
+Neither crate lets you change that rule. The two crates gave the same output on all 274 phrases in `spike/pelican-slugify/phrases.txt`, and `spike/pelican-slugify/` has a copy of Pelican's code and a harness for comparing them.
+
+`deunicode` must be called as `deunicode_with_tofu(value, "")`. Plain `deunicode()` puts `[?]` where `unidecode` puts nothing.
+
+### Decision for #21: the `slug` crate, with no override table
+
+Decided by Duncan on 2026-12-20, after comparing the outputs in `spike/pelican-slugify/`.
+
+- **Asguard uses `slug::slugify` rather than its own Pelican-rules function.** It gives Pelican's slug for all 169 site strings, so no existing Tag or Category URL changes. Where it differs from Pelican, on punctuation, `_` and emoji, its output is the less surprising one, and Asguard shouldn't copy Pelican's quirks for values that have no URL yet.
+- **Why `slug` and not `slugify-rs`:** the output is the same. `slug` is a single 75-line function whose only dependency is `deunicode`. It's also far more widely used: 51.0M downloads against 0.3M. `slugify-rs` adds macro options (stop words, separator, maximum length, random suffixes) that Asguard doesn't need.
+- **Input must be plain text.** `slug` doesn't strip tags or decode entities, so `Ben &amp; Jerry` would give `ben-amp-jerry`. Asguard decodes character references in the value first.
+- **Guarding against drift:** a later `slug` or `deunicode` release could change a slug that an existing value uses. A unit test pins the site's 169 strings to their current slugs, and `asguard check --previous` (#29) catches any URL that disappears. `Cargo.lock` pins the versions in between.
+- An override table (`site.toml`: value → slug) isn't needed now. It's the escape hatch if a future value must keep a slug that `slug` doesn't produce.
+
 ## Still to do
 
 - Follow #628 (draft 08), the last open issue from drafts 04–09. #621–#623, #627 and #629 closed on 2026-12-18 and 2026-12-19 (§15). The #504 comment (draft 02) is posted and answered, and its resolver landed as #649.

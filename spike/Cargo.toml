@@ -11,6 +11,14 @@ acdc-parser = { path = "../refs/acdc/acdc-parser" }
 acdc-converters-core = { path = "../refs/acdc/converters/core" }
 acdc-converters-html = { path = "../refs/acdc/converters/html", features = ["highlighting"] }
 rayon = "1"
+deunicode = "1.6.2"
+regex = "1.13.2"
+unicode-normalization = "0.1.26"
+html-escape = "0.3.1"
+unidecode = "0.3.0"
+any_ascii = "0.3.3"
+slug = "0.1.6"
+slugify-rs = "0.0.3"
 
 [profile.release]
 debug = 1

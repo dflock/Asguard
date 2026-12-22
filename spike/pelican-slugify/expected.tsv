@@ -1,0 +1,274 @@
+alac	alac
+Andrew Gallant	andrew-gallant
+animal welfare	animal-welfare
+Anthony Fu	anthony-fu
+apache	apache
+apt	apt
+asciidoc	asciidoc
+asciidoctor	asciidoctor
+audio	audio
+aws	aws
+backend	backend
+bash	bash
+blog	blog
+books	books
+bots	bots
+british columbia	british-columbia
+btrfs	btrfs
+build	build
+camping	camping
+canada	canada
+car free	car-free
+centos	centos
+coding	coding
+colitis	colitis
+Commodore Ballroom	commodore-ballroom
+compositing	compositing
+compression	compression
+compton	compton
+computing	computing
+config	config
+consumption	consumption
+convert	convert
+copyright	copyright
+cron	cron
+css	css
+David Peter	david-peter
+debian	debian
+design	design
+development	development
+diet	diet
+dillo	dillo
+disruption	disruption
+drawing	drawing
+dreamhost	dreamhost
+economics	economics
+environment	environment
+family	family
+farming	farming
+fat32	fat32
+fermentation	fermentation
+filesystems	filesystems
+finance	finance
+firefox	firefox
+flac	flac
+Florence + the Machine	florence-the-machine
+fodmap	fodmap
+food	food
+foss	foss
+frontend	frontend
+funding	funding
+games	games
+gardening	gardening
+gemini	gemini
+gemtext	gemtext
+gig	gig
+git	git
+Gogol Bordello	gogol-bordello
+government	government
+gratitude	gratitude
+green	green
+health	health
+history	history
+home & garden	home-garden
+hosting	hosting
+howto	howto
+imagemagick	imagemagick
+images	images
+inkscape	inkscape
+javascript	javascript
+jinja	jinja
+jpeg	jpeg
+kayaking	kayaking
+keto	keto
+Kraftwerk	kraftwerk
+labstr	labstr
+life	life
+linux	linux
+lxde	lxde
+makers	makers
+meditation	meditation
+Morcheeba	morcheeba
+music	music
+my-pelican-plugins	my-pelican-plugins
+Neil Gaiman	neil-gaiman
+Nick Cave & Warren Ellis	nick-cave-warren-ellis
+ninja	ninja
+opendata	opendata
+opensource	opensource
+optimization	optimization
+Orpheum Theatre	orpheum-theatre
+patents	patents
+Paweł Kuna	pawel-kuna
+pdf	pdf
+pelican	pelican
+personal	personal
+plugin	plugin
+png	png
+politics	politics
+posts	posts
+powershell	powershell
+python	python
+Queen Elizabeth Theatre	queen-elizabeth-theatre
+rant	rant
+read aloud	read-aloud
+recipe	recipe
+reddit	reddit
+religion	religion
+research	research
+retro	retro
+review	review
+Rogers Arena	rogers-arena
+s3	s3
+scd	scd
+science	science
+scraping	scraping
+scrapy	scrapy
+seo	seo
+Sigur Rós	sigur-ros
+siteguide	siteguide
+skiing	skiing
+software-development	software-development
+software	software
+sonos	sonos
+space	space
+speedrunning-computer-games-history	speedrunning-computer-games-history
+stack overflow	stack-overflow
+startups	startups
+statistics	statistics
+stats	stats
+sunshine coast	sunshine-coast
+svg	svg
+sysadmin	sysadmin
+tech	tech
+telephony	telephony
+The Commodore Ballroom	the-commodore-ballroom
+things	things
+thunar	thunar
+til	til
+transparency	transparency
+travel	travel
+tutorial	tutorial
+udf	udf
+uk	uk
+unix	unix
+vancouver	vancouver
+virtualbox	virtualbox
+virtualenv	virtualenv
+vite	vite
+voip	voip
+vscode	vscode
+vuejs	vuejs
+web	web
+windows	windows
+work	work
+writing	writing
+wtf	wtf
+xfce	xfce
+xubuntu	xubuntu
+Zachary Yedidia	zachary-yedidia
+Björk	bjork
+Motörhead	motorhead
+Sigur Rós	sigur-ros
+Mötley Crüe	motley-crue
+Ólafur Arnalds	olafur-arnalds
+Dvořák	dvorak
+Łódź	lodz
+Straße	strasse
+Ærøskøbing	aeroskobing
+Señor Coconut	senor-coconut
+François Truffaut	francois-truffaut
+Søren Kierkegaard	soren-kierkegaard
+İstanbul	istanbul
+Ελληνικά	ellenika
+Москва	moskva
+Чайковский	chaikovskii
+日本語	ri-ben-yu
+東京	dong-jing
+한국어	hangugeo
+中文	zhong-wen
+Ναι	nai
+Café & Bar	cafe-bar
+C++	c
+C#	c
+F#	f
+.NET	net
+Node.js	nodejs
+Vue.js	vuejs
+rock'n'roll	rocknroll
+AT&T	att
+Q&A	qa
+50% off	50-off
+½ price	12-price
+x²	x2
+™ Brand	tm-brand
+£10	ps10
+€5	eur5
+naïve	naive
+coöperate	cooperate
+Zoë	zoe
+Jalapeño	jalapeno
+piñata	pinata
+smörgåsbord	smorgasbord
+Ⅻ	xii
+ﬁnance	finance
+Ǆemal	dzemal
+ŉ	n
+ẞ	ss
+ß	ss
+😀 emoji	emoji
+🎸 guitar	guitar
+a — b	a-b
+a – b	a-b
+“quoted”	quoted
+it’s	its
+Ångström	angstrom
+Œuvre	oeuvre
+Þór	thor
+ð	d
+Đorđe	dorde
+Lech Wałęsa	lech-walesa
+Nguyễn	nguyen
+Tiếng Việt	tieng-viet
+हिन्दी	hindii
+العربية	lrby
+עברית	bryt
+ไทย	aithy
+snake_case tag	snake_case-tag
+kebab-case tag	kebab-case-tag
+double--hyphen	double-hyphen
+ leading and trailing spaces 	leading-and-trailing-spaces
+multiple   inner    spaces	multiple-inner-spaces
+trailing hyphen-	trailing-hyphen-
+-leading hyphen	-leading-hyphen
+dots.in.the.middle	dotsinthemiddle
+slash/separated/words	slashseparatedwords
+back\slash	backslash
+colon: subtitle	colon-subtitle
+question? mark!	question-mark
+"double quotes"	double-quotes
+(parenthesised)	parenthesised
+[bracketed]	bracketed
+{braced}	braced
+hash #tag	hash-tag
+at @handle	at-handle
+version 1.2.3	version-123
+50/50	5050
+3:2 aspect ratio	32-aspect-ratio
+1,000 words	1000-words
+email@example.com	emailexamplecom
+https://example.com/path	httpsexamplecompath
+C++ & C#	c-c
+Rust 🦀	rust
+apostrophe's	apostrophes
+it’s curly	its-curly
+en – dash	en-dash
+em — dash	em-dash
+ellipsis…	ellipsis
+« guillemets »	guillemets
+„German quotes“	german-quotes
+<em>emphasised</em> title	emphasised-title
+Ben &amp; Jerry	ben-jerry
+&lt;tag&gt;	tag
+caf&eacute;	cafe
+&#8220;numeric&#8221; quotes	numeric-quotes
