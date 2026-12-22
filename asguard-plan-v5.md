@@ -82,7 +82,7 @@ A throwaway script in `tools/migrate-pelican/` rewrites the content on a branch 
 - **Drafts** are indexed in every build and published only with `--profile draft`. An xref from a published Page to a Draft is an error. **Unlisted** Pages are built but left out of Listings, Feeds and navigation.
 - **Series:** Pages sharing a `:page-series:` value, ordered by publication date, with `:page-series-order:` to override. Layouts get the previous and next Pages and the position.
 - **Related Pages:** other published Pages in the same Collection, ranked by shared Tags with newer first, up to a configurable count. Unlisted Pages and Drafts are never included.
-- **Word Count:** words of published prose, after includes and conditionals. It includes paragraphs, lists, tables, quotes, admonitions, titles and captions, and excludes source, listing and literal blocks, passthroughs, comments and metadata. The same count drives reading time.
+- **Word Count:** words of published prose, after includes and conditionals. It includes paragraphs, lists, tables, quotes, admonitions, titles and captions, and excludes source, listing and literal blocks, passthroughs, comments and metadata. A word is a whitespace-separated token with a letter or digit. On the site's published posts that gives 43,435 words where `stats.csv` has 49,722 (`spike/RESULTS.md` §18). The same count drives reading time.
 - **No stats feature.** `site.pages` exposes each Page's Word Count, publication date, Draft flag, title and URL. The site's `stats` layout computes totals with MiniJinja filters. `asguard index --json` writes the Site Model for external scripts. The plot scripts read it, and `stats.sh`, `stats.csv`, `proc_stats.py` and `stats.adoc` are retired.
 
 ### Profiles, theme and preview

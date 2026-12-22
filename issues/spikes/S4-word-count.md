@@ -2,6 +2,8 @@
 
 **Type:** spike · **Blocks:** [#18](../18-word-count.md) · **Time box:** ½ day
 
+**Status:** done (2026-12-22). acdc's traversal and plain-text APIs produce Word Count with a short inline walker. Count whitespace tokens with a letter or digit. Published total: 49,722 in `stats.csv`, 43,435 as Word Count. See `spike/RESULTS.md` §18.
+
 Spike code is thrown away. Findings go in a new section of `spike/RESULTS.md`, and decisions go in the plan.
 
 ## Question

@@ -85,7 +85,7 @@ The site-wide record of every Page's metadata, anchors, references and relations
 _Avoid_: Registry (acdc's extension registry), index, site index, link graph
 
 **Word Count**:
-The number of words a reader reads on a published Page: its prose, lists, tables, quotes, titles and captions, after includes and conditionals, excluding code, literal text, passthroughs, comments and metadata.
+The number of words a reader reads on a published Page: its prose, lists, tables, quotes, titles and captions, after includes and conditionals, excluding code blocks, literal text, passthroughs, comments and metadata. Code inside a sentence counts.
 _Avoid_: Length, size
 
 **Indexing**:

@@ -852,6 +852,63 @@ Decided by Duncan on 2026-12-20, after comparing the outputs in `spike/pelican-s
 
 **Plan changes:** checked-against revision updated. The diagnostics table no longer says P5 and P6 are pending.
 
+## 18. Spike S4: Word Count from a Document (2026-12-22)
+
+`spike/src/bin/wordcount.rs` walks each post's Document and counts the words a reader reads. It ran over the 119 posts in `refs/content/stats/stats.csv`, which is `wc -w` on the source, minus lines starting `:`, `image::` or `video::`. Use `--text <post>` to print the extracted text.
+
+### What the walk does
+
+- **Structure:** `DocumentRef::descendants()` visits every block, list item, description-list term and definition, table row and cell. Listing, source, literal, passthrough, comment and STEM blocks have no children in the walk, and their bodies are never read, so excluding them takes no extra code.
+- **Counted text:**
+  - the document title and subtitle;
+  - section and discrete-heading titles, and every other block's title (captions, including those of listings and images);
+  - paragraph content, which also covers table cells, admonitions and example, sidebar, open and quote bodies;
+  - list item principals, description-list terms and definitions;
+  - verse content, and quote and verse attribution and citation;
+  - footnote definitions, from `DocumentRef::footnotes()` and `TableCellRef::footnotes()`, counted once and not at the marker.
+- **Inline text:** a short walker over `ContentRef::inlines()`. It skips footnote and callout markers, anchors, inline images and icons, concealed index terms, inline STEM, and raw passthroughs (`Raw` with no substitutions). It recurses into formatted spans, and gives every other node to `InlineTextTransform::rendered().decode_char_refs(true).references(doc.references())` through `write_inlines(iter::once(node))`. That gives link text (or the URL when there is none), xref text resolved from the catalog, and smart quotes. Plain `content_to_string` isn't enough: it writes footnote markers as `[1]`, images as `[alt]` and passthrough text as is.
+- **Not counted:** image alt text (it's shown only when the image is missing), attribute entries, the header's author and revision lines, generated caption prefixes (`Figure 1.`), and admonition labels.
+- **Speed:** parsing and walking all 119 posts on one thread takes 69 ms in total.
+
+### Counting words
+
+Three methods, on the same extracted text, for the 65 published posts:
+
+| Method | Published total |
+|---|---|
+| `stats.csv` (`wc -w` on source) | 49,722 |
+| Whitespace tokens | 44,505 |
+| **Whitespace tokens with a letter or digit** | **43,435** |
+| Unicode word boundaries (UAX #29, `unicode-segmentation`) | 44,729 |
+
+- Plain whitespace tokens count `-`, `—`, `&` and `…` as words.
+- UAX #29 splits URLs, paths, hyphenated words and version numbers into many words. A draft whose only content is a long link goes from 2 words to 23. It also gives one word per Han character, which is right for CJK but makes the count incompatible with the Western reading speeds that reading time uses.
+- **Rule:** split the extracted text on Unicode whitespace, and count the tokens that contain at least one letter or digit (`char::is_alphanumeric`). It is close to `wc -w`, so it reads like the old figures, and it ignores stray punctuation. The site has no CJK prose; a site that has some would need UAX #29 for those runs.
+- Inline monospace is counted, as part of the sentence it's in. It's 476 of the 43,435 published words (1.1%).
+
+### Comparison with `stats.csv`
+
+| Post | `stats.csv` | Word Count | Why it differs |
+|---|---|---|---|
+| Reddit automatons (the longest) | 3,522 | 3,776 | Each `{fn-…}` is one word in the source but expands to a footnote: 326 footnote words |
+| Using Windows after 15 years on Linux | 3,006 | 2,824 | Markup, URLs and 3 code blocks removed |
+| Sunshine Coast kayak trip | 2,541 | 2,467 | 298 caption words; `image::` lines dropped either way |
+| Smart guide to Stack Overflow | 2,487 | 2,535 | 148 footnote words |
+| Better figures and images plugin | 1,937 | 1,412 | 15 code blocks |
+| Switching to Compton in XFCE | 2,193 | 853 | 5 code blocks: 61% of the old count was code, config and markup |
+| Useful Thunar custom actions (tables) | 884 | 675 | 16 code blocks; table cells are counted |
+| Florence + the Machine review | 175 | 398 | The setlist is an include: `wc` counted one line |
+| Sigur Rós review | 223 | 363 | Setlist include |
+| Thanks, David Peter | 71 | 409 | Includes, and the post has grown since `stats.csv` was made |
+
+- 56 published posts count lower and 9 higher. Lower is code and markup; higher is includes and footnote attributes.
+- `stats.csv` is out of date: the five thanks posts have been renamed (`thanks-david-peter` is now `thanks-david-peter-sharkdp`) and have grown. The spike finds a post by its slug, or by a slug that extends it.
+- Published total: 49,722 → 43,435 (−12.6%). The stats page's totals and the plots will drop by about that much when they switch to Word Count.
+
+### Decision for #18
+
+Use the walk and the counting rule above. Reading time divides Word Count by the configured rate.
+
 ## Still to do
 
 - Follow #628 (draft 08), the last open issue from drafts 04–09. #621–#623, #627 and #629 closed on 2026-12-18 and 2026-12-19 (§15). The #504 comment (draft 02) is posted and answered, and its resolver landed as #649.
