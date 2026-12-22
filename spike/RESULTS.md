@@ -909,6 +909,30 @@ Three methods, on the same extracted text, for the 65 published posts:
 
 Use the walk and the counting rule above. Reading time divides Word Count by the configured rate.
 
+## 19. Spike S5: render cost of an extension registry (2026-12-22)
+
+acdc `7ecac0fee`, the 14,000-page corpus (54.5 MiB of AsciiDoc, the site 100 times), 8 threads unless stated. The machine wasn't idle: load average 2–7 during the runs. `ASGUARD_SPIKE_EXTENSIONS` now takes `empty` (a registry with nothing registered) as well as `1` (a no-op reference normalizer).
+
+**Medians of 5 runs each, interleaved:**
+
+| Registry | Parse | Peak after parsing | Render | Peak after rendering |
+|---|---|---|---|---|
+| None | 1.34 s | 545 MiB | 1.35 s | 631 MiB |
+| Empty | 1.56 s (+16%) | 988 MiB (+81%) | 1.63 s (+21%) | 1,063 MiB |
+| No-op normalizer | 1.57 s (+17%) | 988 MiB (+81%) | 1.59 s (+18%) | 1,060 MiB |
+
+An earlier set of 5 runs (none against no-op only) gave medians of 1.29 s against 1.55 s for parsing and 1.34 s against 1.46 s (+9%) for rendering.
+
+**Single-threaded** (`RAYON_NUM_THREADS=1`, 3 runs each, medians): parse 5.94 s against 7.72 s (+30%), render 5.27 s against 6.44 s (+22%), with no registry and the no-op normalizer.
+
+**Findings:**
+- **The slowdown is real but modest:** about 10–20% for rendering and 15–30% for parsing, or 0.1–0.3 s at 14,000 pages. The 2.4–4.0 s renders from 2026-12-18 were noise, or were fixed by acdc's performance work since.
+- **It's the registry, not the extension.** An empty registry costs the same as one with a normalizer, so the cost comes from the parse not using compact storage (`acdc-parser/src/lib.rs`, `options.extensions.is_none()`), not from calling the extension. Rendering is presumably slower because it reads the larger direct storage; I didn't profile it.
+- **Memory is the bigger cost:** +81% after parsing, as in §12 and §15.
+- For the site's 140 pages none of this is noticeable. It matters for docs sites at the 10,000-page scale, once site macros need a registry.
+
+**Decision:** mention the render and parse timings in U2, alongside memory, and point out that an empty registry pays the full cost. Ask whether a registry with no parse-time extensions (or none that edit the tree) could keep compact storage. Nothing changes for v1, which uses no registry.
+
 ## Still to do
 
 - Follow #628 (draft 08), the last open issue from drafts 04–09. #621–#623, #627 and #629 closed on 2026-12-18 and 2026-12-19 (§15). The #504 comment (draft 02) is posted and answered, and its resolver landed as #649.

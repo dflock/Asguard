@@ -2,7 +2,7 @@
 
 **Type:** spike · **Blocks:** nothing · **Time box:** 2 hours
 
-**Status:** mostly answered (2026-12-20). After acdc's performance work, rendering with a registry took 1.61–1.66 s against 1.44–1.56 s without, over two runs each (`spike/RESULTS.md` §15). v1 no longer uses a registry (#14 uses the resolver). Run it properly only if U2 is raised.
+**Status:** done (2026-12-22). With any registry, even an empty one, rendering is 10–20% slower and parsing 15–30% slower, because the parse doesn't use compact storage; memory is 81% higher. Medians of 5 runs: render 1.35 s without a registry, 1.59–1.63 s with one. v1 uses no registry. Mention it in U2. See `spike/RESULTS.md` §19.
 
 Spike code is thrown away. Findings go in a new section of `spike/RESULTS.md`, and decisions go in the plan.
 

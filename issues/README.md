@@ -9,7 +9,7 @@ Each issue lists what it depends on. Spikes are time-boxed questions that block 
 - [S2](spikes/S2-standalone-inline-html.md): Rendering inline content on its own as HTML (blocks #22) **Done:** titles are plain text in v1; summary rule decided
 - [S3](spikes/S3-pelican-slugs.md): Do Pelican-compatible slugs come out identical? (blocks #21) **Done:** the `slug` crate matches every Tag and Category
 - [S4](spikes/S4-word-count.md): Word Count from a Document (blocks #18) **Done:** a walk over the Document; whitespace tokens with a letter or digit
-- [S5](spikes/S5-extension-render-cost.md): Is rendering slower with an extension registry? (blocks nothing) **Mostly answered:** the slowdown has mostly gone, and v1 uses no registry
+- [S5](spikes/S5-extension-render-cost.md): Is rendering slower with an extension registry? (blocks nothing) **Done:** any registry, even an empty one, makes rendering 10–20% slower and memory 81% higher; v1 uses no registry
 
 ## M1: every Page renders
 

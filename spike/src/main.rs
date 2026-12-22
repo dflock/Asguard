@@ -99,7 +99,10 @@ fn make_processor() -> Result<HtmlConverter<'static>, Error> {
     // ASGUARD_SPIKE_EXTENSIONS=1 registers a no-op reference normalizer, to
     // measure what any extension registry costs (acdc's compact storage is
     // only used for parses without extensions).
-    let parser_options = if env::var_os("ASGUARD_SPIKE_EXTENSIONS").is_some() {
+    // ASGUARD_SPIKE_EXTENSIONS=empty registers a registry with nothing in it.
+    let parser_options = if env::var("ASGUARD_SPIKE_EXTENSIONS").as_deref() == Ok("empty") {
+        parser_options.with_extension_registry(acdc_parser::extensions::Registry::builder().build())
+    } else if env::var_os("ASGUARD_SPIKE_EXTENSIONS").is_some() {
         let mut registry = acdc_parser::extensions::Registry::builder();
         registry
             .register(acdc_parser::extensions::Extension::reference_normalizer(
