@@ -242,6 +242,14 @@ fn readiness(site: &Path) -> Result<(), Error> {
         timings.push((render_started.elapsed().as_secs_f64() * 1000.0, parse_ms, rel.clone()));
         match rendered {
             Ok(html) => {
+                // DUMP_HTML=<dir> writes each page's HTML, for diffing two acdc revisions.
+                if let Ok(dir) = env::var("DUMP_HTML") {
+                    let out = Path::new(&dir).join(&rel).with_extension("html");
+                    if let Some(parent) = out.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    std::fs::write(out, &html)?;
+                }
                 for name in unresolved_references(&html) {
                     *unresolved.entry(name).or_default() += 1;
                 }

@@ -829,6 +829,29 @@ Decided by Duncan on 2026-12-20, after comparing the outputs in `spike/pelican-s
 - **Guarding against drift:** a later `slug` or `deunicode` release could change a slug that an existing value uses. A unit test pins the site's 169 strings to their current slugs, and `asguard check --previous` (#29) catches any URL that disappears. `Cargo.lock` pins the versions in between.
 - An override table (`site.toml`: value → slug) isn't needed now. It's the escape hatch if a future value must keep a slug that `slug` doesn't produce.
 
+## 17. Eighth recheck: `main` at `7ecac0fee` (2026-12-22)
+
+14 commits since `7a478781c`, from 2026-12-20 and 2026-12-21. None change an API that Asguard uses, and none of them affect the site.
+
+**What landed:**
+- **Markdown import** (`acdc-import-markdown`, `acdc import`): new crate with `import(markdown, Variant::Gfm | Variant::CommonMark)`, which returns AsciiDoc source and warnings. The site has no Markdown content, so v1 doesn't need it. It could support a later `asguard import`, or migration for other people's Markdown sites.
+- **`--failure-level` in the acdc CLI** (#672): `info`, `warn` (alias `warning`), `error` and `fatal`. Output is still written, as in Asguard's plan (#6). Asguard plans `error`, `warn` and `none`; accepting `warning` as an alias would match acdc.
+- **Parser fixes, Asciidoctor mode:**
+  - `//` lines after a table in a compound block (#674);
+  - comments next to the fence of a quote or verse block (#673);
+  - attribute entries inside quote, example, sidebar and open blocks now take effect for later conditionals and includes, as in Asciidoctor (#673);
+  - `ParseResult::preprocessed_source()` keeps more comments, and `ParagraphRef::source_text()` gives a paragraph's body. Asguard uses neither.
+- **HTML:** `[start=0]` ordered lists start at zero. The site doesn't use it.
+- Tests (#669), and README and CI changes.
+- **#628** (P8) is still open.
+
+**Checks** (the spike built against both revisions; a `DUMP_HTML=<dir>` option on `readiness` writes each page's HTML):
+- **Site output:** all 140 pages give byte-identical HTML at both revisions. The warnings are the same: 0 errors, 6 recovered pages, 6 `IncludeSource`, 18 `SectionLevelOutOfSequence`, 5 `UnresolvedReference`.
+- **`recheck7`:** same output, apart from timings.
+- **Scale** (14,000 pages, alternating runs): parse 1.45–1.57 s at `7ecac0fee` against 1.42–1.54 s before, which is noise. Peak memory after parsing is 545 MiB against 539–540 MiB. Rendering takes 1.65–1.72 s against 1.68–1.80 s.
+
+**Plan changes:** checked-against revision updated. The diagnostics table no longer says P5 and P6 are pending.
+
 ## Still to do
 
 - Follow #628 (draft 08), the last open issue from drafts 04–09. #621–#623, #627 and #629 closed on 2026-12-18 and 2026-12-19 (§15). The #504 comment (draft 02) is posted and answered, and its resolver landed as #649.

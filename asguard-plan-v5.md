@@ -2,7 +2,7 @@
 
 v5 records the decisions from the design review of 2026-12-18. v1 is now defined as the replacement for Pelican on the author's own site (section 0), and the roadmap is a series of milestones toward that cutover (section 7). The plan uses the vocabulary in `GLOSSARY.md` (Page, Partial, Static File, Site File, Document, Alias, Redirect Rule, Draft, Unlisted, Collection, Taxonomy, Category, Tag, Listing, Feed, Series, Related Pages, Profile, Site Model, Word Count, Indexing, Term Index). Decisions that are hard to reverse are in `docs/adr/`.
 
-Checked against acdc `main` at `7a478781c` (2026-12-20). That includes the extension API from the #504 split (#551, #553, #554, #565, #566), the parser memory work from #617, the conversion-time xref resolver (#649), and fixes for five of the six issues Asguard filed (#621–#623, #627, #629). Phase 0 is done: see `spike/RESULTS.md`. Upstream issue drafts are in `upstream-issues/`; the #504 feedback and its status are in `02-pr504-extensions-feedback.md`. File and line references are to the acdc repository.
+Checked against acdc `main` at `7ecac0fee` (2026-12-21). That includes the extension API from the #504 split (#551, #553, #554, #565, #566), the parser memory work from #617, the conversion-time xref resolver (#649), and fixes for five of the six issues Asguard filed (#621–#623, #627, #629). Phase 0 is done: see `spike/RESULTS.md`. Upstream issue drafts are in `upstream-issues/`; the #504 feedback and its status are in `02-pr504-extensions-feedback.md`. File and line references are to the acdc repository.
 
 ## Guiding idea
 
@@ -510,8 +510,8 @@ Embedded output omits docinfo, so the SSG reads docinfo files itself: `docinfo.h
 | Lifecycle markers | Declared roles and attributes | Warning |
 | Recovered content | `ParseResult::source_recovery()` | Error in strict builds |
 | Other acdc warnings | Structured warnings | Warning |
-| Undefined attribute references | P5; until then, an SSG lint pass over text nodes with `CompatibilityMode::attribute_references` | Error in strict builds |
-| Local paths in output | Output containing the site root or home path (until P6) | Error |
+| Undefined attribute references | acdc's located `MissingAttribute` warnings, with `attribute-missing=warn` (P5, #637) | Error in strict builds |
+| Local paths in output | Output containing the site root or home path. `with_conceal_paths` and `user-home` (P6) should prevent this; the check catches a leak | Error |
 | Recommended practices | `acdc-lint` (git dependency) | Warning |
 | External links | `asguard check --external` | Warning, opt-in |
 
