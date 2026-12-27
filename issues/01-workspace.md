@@ -11,10 +11,10 @@ Everything else builds on a workspace that is reproducible from a fresh clone an
 - Cargo workspace at the repository root with `core`, `render` and `cli` crates; `spike/` stays outside it.
 - acdc crates from one pinned git revision; `[patch]` pointing at `refs/acdc` for local experiments, off by default.
 - Licence `MIT OR Apache-2.0`, with both licence files.
-- CI: build, test, clippy and fmt on the pinned revision; a scheduled job that builds against acdc `main`; musl targets `x86_64` and `aarch64`.
+- CI: build, test, clippy and fmt on the pinned revision; a job that builds against acdc `main`; musl target `x86_64`. Checks run locally; the workflows run only by hand (2026-12-27).
 - Minimum Rust 1.98: `acdc-parser` declares 1.88, but the converters need 1.98.
 
 ## Done when
 
 - `cargo build` works from a fresh clone with no `refs/` checkout.
-- The scheduled acdc-`main` job runs and reports failures without blocking `main`.
+- The acdc-`main` job runs and reports failures without blocking `main`.

@@ -35,11 +35,24 @@ cargo build --config .cargo/acdc-local.toml
 git checkout Cargo.lock    # the patch rewrites it; don't commit that
 ```
 
-The `acdc main` workflow does the same with acdc's `main` branch every day. If it fails it opens an issue, but it never blocks `main`.
+The `acdc main` workflow does the same with acdc's `main` branch. If it fails it opens an issue.
+
+## Checks
+
+Development and testing are local. Before committing, run what CI would:
+
+```sh
+cargo fmt --check
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+cargo test --workspace --locked
+cargo build --workspace --locked --no-default-features
+```
+
+The GitHub workflows (`ci.yml`, `acdc-main.yml`) run only when started by hand from the Actions tab or with `gh workflow run`.
 
 ## Static binaries
 
-CI builds `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`, each on a native runner with `musl-tools`. To build the x86_64 binary locally:
+The release target is `x86_64-unknown-linux-musl`; `aarch64` comes later. To build it:
 
 ```sh
 sudo apt install musl-tools

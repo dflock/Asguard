@@ -1,9 +1,8 @@
 name: CI
 
+# Development and testing are local (see DEVELOPMENT.md). This runs only when
+# started by hand.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -45,8 +44,6 @@ jobs:
         include:
           - target: x86_64-unknown-linux-musl
             runner: ubuntu-24.04
-          - target: aarch64-unknown-linux-musl
-            runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
@@ -65,7 +62,7 @@ jobs:
         run: |
           bin=target/${{ matrix.target }}/release/asguard
           file "$bin"
-          file "$bin" | grep -Eq 'static(-pie)? linked'
+          file "$bin" | grep -Eq 'static-pie linked|statically linked'
           "$bin" --version
       - uses: actions/upload-artifact@v7
         with:

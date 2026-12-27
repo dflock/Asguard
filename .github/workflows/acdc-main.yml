@@ -1,11 +1,9 @@
-# Early warning of acdc API changes: build and test against acdc `main`
+# Run by hand. Early warning of acdc API changes: build and test against acdc `main`
 # instead of the pinned revision. This workflow isn't a required check, so a
 # failure here never blocks `main`; it opens (or comments on) an issue instead.
 name: acdc main
 
 on:
-  schedule:
-    - cron: "17 6 * * *"
   workflow_dispatch:
 
 permissions:
