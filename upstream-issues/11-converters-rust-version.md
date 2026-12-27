@@ -2,9 +2,11 @@
 
 **Type:** bug · **Crates:** `acdc-converters-core`, `acdc-converters-html` · **Repository:** nlopes/acdc
 
+**Filed:** nlopes/acdc#714 (2026-12-27).
+
 `acdc-parser` declares `rust-version = "1.88"`, but the converter crates declare none and need Rust 1.98. A downstream crate that trusts the parser's MSRV gets a compile error instead of Cargo's clear "requires rustc 1.98" message.
 
-Checked at `7ecac0fee`, building `acdc-converters-html` with `highlighting`:
+Checked at `bccfd58ff`, building `acdc-converters-html` with `highlighting`:
 
 | Rust | Result |
 |---|---|

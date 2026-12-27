@@ -15,9 +15,9 @@ repository = "https://github.com/dflock/Asguard"
 # Every acdc crate comes from this one revision. To build against a local
 # checkout in refs/acdc instead, pass `--config .cargo/acdc-local.toml` (see DEVELOPMENT.md).
 [workspace.dependencies]
-acdc-parser = { git = "https://github.com/nlopes/acdc", rev = "7ecac0fee78a0e476f3b3cb863c99eaaa54795a8" }
-acdc-converters-core = { git = "https://github.com/nlopes/acdc", rev = "7ecac0fee78a0e476f3b3cb863c99eaaa54795a8" }
-acdc-converters-html = { git = "https://github.com/nlopes/acdc", rev = "7ecac0fee78a0e476f3b3cb863c99eaaa54795a8" }
+acdc-parser = { git = "https://github.com/nlopes/acdc", rev = "bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6" }
+acdc-converters-core = { git = "https://github.com/nlopes/acdc", rev = "bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6" }
+acdc-converters-html = { git = "https://github.com/nlopes/acdc", rev = "bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6" }
 
 asguard-core = { path = "crates/core" }
 asguard-render = { path = "crates/render" }

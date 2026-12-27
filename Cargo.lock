@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "acdc-converters-core"
 version = "0.3.0"
-source = "git+https://github.com/nlopes/acdc?rev=7ecac0fee78a0e476f3b3cb863c99eaaa54795a8#7ecac0fee78a0e476f3b3cb863c99eaaa54795a8"
+source = "git+https://github.com/nlopes/acdc?rev=bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6#bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6"
 dependencies = [
  "acdc-parser",
  "giallo",
@@ -21,7 +21,7 @@ dependencies = [
 [[package]]
 name = "acdc-converters-html"
 version = "0.3.0"
-source = "git+https://github.com/nlopes/acdc?rev=7ecac0fee78a0e476f3b3cb863c99eaaa54795a8#7ecac0fee78a0e476f3b3cb863c99eaaa54795a8"
+source = "git+https://github.com/nlopes/acdc?rev=bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6#bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6"
 dependencies = [
  "acdc-converters-core",
  "acdc-parser",
@@ -42,7 +42,7 @@ dependencies = [
 [[package]]
 name = "acdc-parser"
 version = "0.11.0"
-source = "git+https://github.com/nlopes/acdc?rev=7ecac0fee78a0e476f3b3cb863c99eaaa54795a8#7ecac0fee78a0e476f3b3cb863c99eaaa54795a8"
+source = "git+https://github.com/nlopes/acdc?rev=bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6#bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6"
 dependencies = [
  "bitflags",
  "bumpalo",

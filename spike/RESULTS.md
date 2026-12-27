@@ -933,7 +933,24 @@ An earlier set of 5 runs (none against no-op only) gave medians of 1.29 s agains
 
 **Decision:** mention the render and parse timings in U2, alongside memory, and point out that an empty registry pays the full cost. Ask whether a registry with no parse-time extensions (or none that edit the tree) could keep compact storage. Nothing changes for v1, which uses no registry.
 
+## 20. Ninth recheck: `main` at `bccfd58ff` (2026-12-24)
+
+20 commits since `7ecac0fee`. None change an API that Asguard uses, and none of them affect the site.
+
+**What landed:**
+- **Draft-mode preprocessing** (#702): Draft mode now runs `def::name[]` and `undef::name[]` directives before parsing, as in SDR-10, and `:name:` no longer enables `ifdef::name[]`. Asguard uses Asciidoctor mode, which keeps its behaviour. This matters only if Asguard ever offers Draft mode: `ifdef` in a site's content would need `def::` lines.
+- **Attribute precedence and names** (#701): both modes now use the same order. A locked caller attribute wins, then a document entry, then a soft caller attribute, then the default. Names supplied by the caller ignore case, and `OptionsBuilder::attribute()` lookups ignore case too. This matches the plan's split (§3): `with_attributes` values stay locked, and a page's own entries still override `with_defaults` values. Body entries now override header entries whatever their capitalization.
+- **Parser fixes:** formatted attribute values keep their formatting and hard line breaks (#688, #699); nested passthroughs inside attribute macros (#700) and inline STEM (#698); header fields and include offsets applied in source order (#687); the first section level is checked after comments (#689).
+- **Markdown import:** many HTML-in-Markdown cases, which the site doesn't need.
+- **Unchanged:** the converters still declare no `rust-version` (draft 11 still applies). acdc still uses giallo 0.6.0 with `dump` (draft 12 still applies). #628 (P8) is still open.
+
+**Checks** (the spike built against both revisions):
+- **Site output:** all 140 pages give byte-identical HTML at both revisions. The warnings are the same: 0 errors, 6 recovered pages, 6 `IncludeSource`, 18 `SectionLevelOutOfSequence`, 5 `UnresolvedReference`.
+- **Scale** (14,000 pages, three alternating runs): parse 1.14–1.17 s at `bccfd58ff` against 1.13–1.14 s before, render 1.10–1.21 s against 1.10–1.11 s. Peak memory after parsing is 550 MiB at both. The differences are within noise. These runs are faster than §17's at both revisions, so the machine is faster today; compare only within one section.
+- **Workspace:** the pin moved to `bccfd58ff`. clippy, tests and the no-highlighting build pass. Rust 1.98 builds and 1.97 fails on `map_or_default`, as before.
+
 ## Still to do
 
 - Follow #628 (draft 08), the last open issue from drafts 04–09. #621–#623, #627 and #629 closed on 2026-12-18 and 2026-12-19 (§15). The #504 comment (draft 02) is posted and answered, and its resolver landed as #649.
+- Follow #714 (draft 11, converters `rust-version`). Draft 12 (giallo, pure-Rust zstd decoding) is not filed yet.
 - Theme compatibility spot checks: skipped for now.
