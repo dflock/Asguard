@@ -1,0 +1,14 @@
+# The author's site, as in pelicanconf.py (base) and publishconf.py (publish).
+title = "duncan\u00ADlock\u00AD.net"
+url = "http://duncanlock.test"
+
+[feeds]
+enabled = false
+
+[sitemap]
+enabled = false
+
+[profiles.publish]
+url = "https://duncanlock.net"
+feeds.enabled = true
+sitemap.enabled = true

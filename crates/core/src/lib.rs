@@ -3,6 +3,8 @@
 
 pub use acdc_parser;
 
+pub mod config;
+
 /// Parse one AsciiDoc document from a string, with Asguard's fixed parser
 /// settings that don't depend on a site. Placeholder until #3.
 ///

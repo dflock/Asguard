@@ -18,6 +18,8 @@ highlighting = ["asguard-render/highlighting"]
 [dependencies]
 asguard-core.workspace = true
 asguard-render.workspace = true
+clap.workspace = true
+toml.workspace = true
 
 [lints]
 workspace = true

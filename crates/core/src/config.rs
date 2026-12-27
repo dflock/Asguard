@@ -1,0 +1,391 @@
+//! `site.toml` and Profiles (plan v5 §0, issue #2).
+//!
+//! A site is configured by one `site.toml`. A Profile is a named
+//! `[profiles.<name>]` table that holds any of the same settings plus
+//! `attributes`. A build applies the Profiles it is given in order, on top of
+//! the base settings, so a later Profile wins. See `docs/site-toml.md`.
+
+use std::{
+    collections::BTreeMap,
+    fmt, fs, io,
+    ops::Range,
+    path::{Path, PathBuf},
+};
+
+use serde::{Deserialize, Serialize, Serializer};
+use toml::Spanned;
+use url::Url;
+
+/// The file name Asguard reads in the site directory.
+pub const FILE_NAME: &str = "site.toml";
+
+/// The Profile Asguard defines even when `site.toml` doesn't. It publishes
+/// Drafts and sets the `draft` attribute. A `[profiles.draft]` table adds to it.
+pub const DRAFT_PROFILE: &str = "draft";
+
+/// A site's settings after the requested Profiles are applied.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SiteConfig {
+    /// The Profiles applied, in the order given. They are part of every
+    /// Page's build key.
+    pub profiles: Vec<String>,
+    /// The site title, given to documents as `site-title`.
+    pub title: String,
+    /// The absolute site URL, ending in `/`, given to documents as
+    /// `site-url`. Without one, links are root-relative and no Feeds or
+    /// sitemap are written.
+    #[serde(serialize_with = "serialize_url")]
+    pub url: Option<Url>,
+    /// Whether Drafts are published.
+    pub publish_drafts: bool,
+    /// Whether Feeds are written.
+    pub feeds: bool,
+    /// Whether the sitemap is written.
+    pub sitemap: bool,
+    /// Site attributes from the base `[attributes]` table. Documents can
+    /// override them.
+    pub attributes: BTreeMap<String, Attribute>,
+    /// Attributes from the applied Profiles. Documents can't override them.
+    pub locked_attributes: BTreeMap<String, Attribute>,
+}
+
+/// The value given to an AsciiDoc attribute.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Attribute {
+    /// Set, with this value. `true` in `site.toml` sets an empty value.
+    Set(String),
+    /// Unset, written `false` in `site.toml`.
+    Unset,
+}
+
+impl Serialize for Attribute {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Set(value) => serializer.serialize_str(value),
+            Self::Unset => serializer.serialize_bool(false),
+        }
+    }
+}
+
+#[expect(
+    clippy::ref_option,
+    reason = "serde's serialize_with passes a reference to the field"
+)]
+fn serialize_url<S: Serializer>(url: &Option<Url>, serializer: S) -> Result<S::Ok, S::Error> {
+    match url {
+        Some(url) => serializer.serialize_str(url.as_str()),
+        None => serializer.serialize_none(),
+    }
+}
+
+/// Why `site.toml` couldn't be used.
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    /// The file couldn't be read.
+    #[error("can't read {}: {source}", path.display())]
+    Read {
+        /// The file.
+        path: PathBuf,
+        /// The underlying error.
+        source: io::Error,
+    },
+    /// The file isn't valid TOML, or a setting is wrong.
+    #[error("{0}")]
+    Invalid(Located),
+    /// A requested Profile isn't defined.
+    #[error("{}", unknown_profile_message(name, known))]
+    UnknownProfile {
+        /// The name requested.
+        name: String,
+        /// The Profiles that exist, sorted.
+        known: Vec<String>,
+    },
+}
+
+fn unknown_profile_message(name: &str, known: &[String]) -> String {
+    if name.is_empty() {
+        return "empty Profile name in --profile".to_owned();
+    }
+    let known = known
+        .iter()
+        .map(|name| format!("`{name}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("unknown Profile `{name}`; the site defines {known}")
+}
+
+/// A problem in `site.toml`, at a place in the file when there is one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Located {
+    /// The file.
+    pub path: PathBuf,
+    /// Byte range in the file, if the problem has a place.
+    pub span: Option<Range<usize>>,
+    /// 1-based line and column (in characters) of the start of `span`.
+    pub line_column: Option<(usize, usize)>,
+    /// What's wrong.
+    pub message: String,
+}
+
+impl fmt::Display for Located {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.path.display())?;
+        if let Some((line, column)) = self.line_column {
+            write!(f, ":{line}:{column}")?;
+        }
+        write!(f, ": {}", self.message)
+    }
+}
+
+/// One layer of settings: the base of `site.toml`, or one Profile.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Layer {
+    title: Option<Spanned<String>>,
+    url: Option<Spanned<String>>,
+    publish_drafts: Option<bool>,
+    feeds: Option<Toggle>,
+    sitemap: Option<Toggle>,
+    #[serde(default)]
+    attributes: BTreeMap<String, RawAttribute>,
+    /// Only allowed in the base layer.
+    profiles: Option<Spanned<BTreeMap<Spanned<String>, Layer>>>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Toggle {
+    enabled: Option<Spanned<bool>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+enum RawAttribute {
+    Bool(bool),
+    Integer(i64),
+    Float(f64),
+    String(String),
+}
+
+impl From<RawAttribute> for Attribute {
+    fn from(raw: RawAttribute) -> Self {
+        match raw {
+            RawAttribute::Bool(true) => Self::Set(String::new()),
+            RawAttribute::Bool(false) => Self::Unset,
+            RawAttribute::Integer(value) => Self::Set(value.to_string()),
+            RawAttribute::Float(value) => Self::Set(value.to_string()),
+            RawAttribute::String(value) => Self::Set(value),
+        }
+    }
+}
+
+/// Read `site.toml` from `site_dir` and apply `profiles` in order.
+///
+/// # Errors
+///
+/// Returns [`ConfigError`] when the file can't be read, isn't valid, or a
+/// Profile isn't defined.
+pub fn load(site_dir: &Path, profiles: &[String]) -> Result<SiteConfig, ConfigError> {
+    let path = site_dir.join(FILE_NAME);
+    let source = fs::read_to_string(&path).map_err(|source| ConfigError::Read {
+        path: path.clone(),
+        source,
+    })?;
+    parse(&source, &path, profiles)
+}
+
+/// Parse `site.toml` source and apply `profiles` in order. `path` is used in
+/// error messages.
+///
+/// # Errors
+///
+/// Returns [`ConfigError`] when the source isn't valid or a Profile isn't
+/// defined.
+pub fn parse(source: &str, path: &Path, profiles: &[String]) -> Result<SiteConfig, ConfigError> {
+    let error = |span: Option<Range<usize>>, message: String| {
+        ConfigError::Invalid(Located {
+            path: path.to_owned(),
+            line_column: span.as_ref().map(|span| line_column(source, span.start)),
+            span,
+            message,
+        })
+    };
+
+    let mut base: Layer =
+        toml::from_str(source).map_err(|err| error(err.span(), err.message().to_owned()))?;
+
+    let mut defined = BTreeMap::new();
+    if let Some(table) = base.profiles.take() {
+        for (name, layer) in table.into_inner() {
+            if !valid_profile_name(name.get_ref()) {
+                return Err(error(
+                    Some(name.span()),
+                    format!(
+                        "Profile name `{}` must start with a lowercase letter or digit and use only lowercase letters, digits, `-` and `_`",
+                        name.get_ref()
+                    ),
+                ));
+            }
+            if let Some(nested) = &layer.profiles {
+                return Err(error(
+                    Some(nested.span()),
+                    format!(
+                        "`profiles` can't be set inside the Profile `{}`",
+                        name.get_ref()
+                    ),
+                ));
+            }
+            defined.insert(name.into_inner(), layer);
+        }
+    }
+
+    let mut resolved = Resolved::default();
+    resolved.apply_base(base);
+    for name in profiles {
+        if name == DRAFT_PROFILE {
+            resolved.publish_drafts = true;
+            resolved
+                .locked_attributes
+                .insert(DRAFT_PROFILE.to_owned(), Attribute::Set(String::new()));
+        }
+        match defined.get(name) {
+            Some(layer) => resolved.apply_profile(layer.clone()),
+            None if name == DRAFT_PROFILE => {}
+            None => {
+                let mut known: Vec<String> = defined.into_keys().collect();
+                if !known.iter().any(|known| known == DRAFT_PROFILE) {
+                    known.push(DRAFT_PROFILE.to_owned());
+                    known.sort();
+                }
+                return Err(ConfigError::UnknownProfile {
+                    name: name.clone(),
+                    known,
+                });
+            }
+        }
+    }
+
+    let Some(title) = resolved.title else {
+        return Err(error(None, "`title` is required".to_owned()));
+    };
+    let url = match resolved.url {
+        Some(url) => {
+            let span = url.span();
+            Some(site_url(url.get_ref()).map_err(|message| error(Some(span), message))?)
+        }
+        None => None,
+    };
+    let feeds = needs_url(resolved.feeds, url.as_ref(), "feeds").map_err(|(s, m)| error(s, m))?;
+    let sitemap =
+        needs_url(resolved.sitemap, url.as_ref(), "sitemap").map_err(|(s, m)| error(s, m))?;
+
+    Ok(SiteConfig {
+        profiles: profiles.to_vec(),
+        title: title.into_inner(),
+        url,
+        publish_drafts: resolved.publish_drafts,
+        feeds,
+        sitemap,
+        attributes: resolved.attributes,
+        locked_attributes: resolved.locked_attributes,
+    })
+}
+
+/// Settings as the layers are applied, before validation.
+#[derive(Default)]
+struct Resolved {
+    title: Option<Spanned<String>>,
+    url: Option<Spanned<String>>,
+    publish_drafts: bool,
+    feeds: Option<Spanned<bool>>,
+    sitemap: Option<Spanned<bool>>,
+    attributes: BTreeMap<String, Attribute>,
+    locked_attributes: BTreeMap<String, Attribute>,
+}
+
+impl Resolved {
+    fn apply_base(&mut self, mut layer: Layer) {
+        let attributes = std::mem::take(&mut layer.attributes);
+        self.apply_settings(layer);
+        self.attributes
+            .extend(attributes.into_iter().map(|(k, v)| (k, v.into())));
+    }
+
+    fn apply_profile(&mut self, mut layer: Layer) {
+        let attributes = std::mem::take(&mut layer.attributes);
+        self.apply_settings(layer);
+        self.locked_attributes
+            .extend(attributes.into_iter().map(|(k, v)| (k, v.into())));
+    }
+
+    fn apply_settings(&mut self, layer: Layer) {
+        if layer.title.is_some() {
+            self.title = layer.title;
+        }
+        if layer.url.is_some() {
+            self.url = layer.url;
+        }
+        if let Some(publish_drafts) = layer.publish_drafts {
+            self.publish_drafts = publish_drafts;
+        }
+        if let Some(enabled) = layer.feeds.and_then(|toggle| toggle.enabled) {
+            self.feeds = Some(enabled);
+        }
+        if let Some(enabled) = layer.sitemap.and_then(|toggle| toggle.enabled) {
+            self.sitemap = Some(enabled);
+        }
+    }
+}
+
+/// Feeds and the sitemap need absolute URLs. Unset, they follow `url`.
+fn needs_url(
+    enabled: Option<Spanned<bool>>,
+    url: Option<&Url>,
+    table: &str,
+) -> Result<bool, (Option<Range<usize>>, String)> {
+    match enabled {
+        None => Ok(url.is_some()),
+        Some(enabled) if *enabled.get_ref() && url.is_none() => Err((
+            Some(enabled.span()),
+            format!("`{table}.enabled = true` needs an absolute site `url`"),
+        )),
+        Some(enabled) => Ok(enabled.into_inner()),
+    }
+}
+
+fn site_url(value: &str) -> Result<Url, String> {
+    let mut url = Url::parse(value).map_err(|err| format!("`url` isn't a valid URL: {err}"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(format!(
+            "`url` must start with `http://` or `https://`, not `{}:`",
+            url.scheme()
+        ));
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err("`url` can't have a query or fragment".to_owned());
+    }
+    if !url.path().ends_with('/') {
+        let path = format!("{}/", url.path());
+        url.set_path(&path);
+    }
+    Ok(url)
+}
+
+fn valid_profile_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+}
+
+/// 1-based line and character column of a byte offset.
+fn line_column(source: &str, offset: usize) -> (usize, usize) {
+    let before = &source[..offset.min(source.len())];
+    let line = before.matches('\n').count() + 1;
+    let line_start = before.rfind('\n').map_or(0, |i| i + 1);
+    (line, before[line_start..].chars().count() + 1)
+}
+
+#[cfg(test)]
+mod tests;

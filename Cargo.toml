@@ -19,6 +19,12 @@ acdc-parser = { git = "https://github.com/nlopes/acdc", rev = "bccfd58ff3e63e8d2
 acdc-converters-core = { git = "https://github.com/nlopes/acdc", rev = "bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6" }
 acdc-converters-html = { git = "https://github.com/nlopes/acdc", rev = "bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6" }
 
+clap = { version = "4.6", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.21"
+toml = "1.2"
+url = "2.5.9"
+
 asguard-core = { path = "crates/core" }
 asguard-render = { path = "crates/render" }
 

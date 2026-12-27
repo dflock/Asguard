@@ -1,33 +1,51 @@
 //! The `asguard` command.
 
-use std::process::ExitCode;
+use std::{path::PathBuf, process::ExitCode};
 
-const USAGE: &str = "\
-asguard: an AsciiDoc-native static site generator
+use asguard_core::config;
+use clap::{Parser, Subcommand};
 
-Usage: asguard [--version | --help]
+/// An AsciiDoc-native static site generator.
+#[derive(Parser)]
+#[command(version, about)]
+struct Cli {
+    /// The site directory, which holds `site.toml`.
+    #[arg(long, global = true, default_value = ".", value_name = "DIR")]
+    site: PathBuf,
 
-Nothing else is implemented yet.";
+    /// Profiles to apply, in order: a later one wins. Repeat the option or
+    /// separate names with commas.
+    #[arg(long, short, global = true, value_delimiter = ',', value_name = "NAME")]
+    profile: Vec<String>,
+
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Print the site settings with the Profiles applied, as TOML.
+    Config,
+}
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match args
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .as_slice()
-    {
-        ["--version" | "-V"] => {
-            println!("asguard {}", env!("CARGO_PKG_VERSION"));
-            ExitCode::SUCCESS
-        }
-        [] | ["--help" | "-h"] => {
-            println!("{USAGE}");
-            ExitCode::SUCCESS
-        }
-        _ => {
-            eprintln!("{USAGE}");
-            ExitCode::from(2)
-        }
+    let cli = Cli::parse();
+    match cli.command {
+        Command::Config => match config::load(&cli.site, &cli.profile) {
+            Ok(site) => match toml::to_string(&site) {
+                Ok(text) => {
+                    print!("{text}");
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    ExitCode::FAILURE
+                }
+            },
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::FAILURE
+            }
+        },
     }
 }
