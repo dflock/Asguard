@@ -1,0 +1,23 @@
+[package]
+name = "asguard"
+description = "An AsciiDoc-native static site generator built on acdc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "asguard"
+path = "src/main.rs"
+
+[features]
+default = ["highlighting"]
+highlighting = ["asguard-render/highlighting"]
+
+[dependencies]
+asguard-core.workspace = true
+asguard-render.workspace = true
+
+[lints]
+workspace = true

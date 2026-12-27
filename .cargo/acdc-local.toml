@@ -1,0 +1,12 @@
+# Build against the acdc checkout in refs/acdc instead of the pinned revision:
+#
+#   cargo build --config .cargo/acdc-local.toml
+#
+# Paths are relative to the repository root (the parent of .cargo/).
+# Cargo rewrites Cargo.lock to point at the local paths. Don't commit that:
+# restore it with `git checkout Cargo.lock`. CI builds with `--locked`, so a
+# patched lock file fails there.
+[patch."https://github.com/nlopes/acdc"]
+acdc-parser = { path = "refs/acdc/acdc-parser" }
+acdc-converters-core = { path = "refs/acdc/converters/core" }
+acdc-converters-html = { path = "refs/acdc/converters/html" }

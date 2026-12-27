@@ -1,0 +1,22 @@
+[package]
+name = "asguard-render"
+description = "Asguard's acdc block renderers, templates and layouts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# Syntax highlighting for source blocks (giallo), forwarded from acdc.
+highlighting = ["acdc-converters-html/highlighting"]
+
+[dependencies]
+acdc-parser.workspace = true
+acdc-converters-core.workspace = true
+acdc-converters-html.workspace = true
+asguard-core.workspace = true
+
+[lints]
+workspace = true

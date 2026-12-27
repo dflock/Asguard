@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/render", "crates/cli"]
+# The Phase 0 spike and the reference checkouts are not part of the build.
+exclude = ["spike", "refs"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MIT OR Apache-2.0"
+publish = false
+repository = "https://github.com/dflock/Asguard"
+
+# Every acdc crate comes from this one revision. To build against a local
+# checkout in refs/acdc instead, pass `--config .cargo/acdc-local.toml` (see DEVELOPMENT.md).
+[workspace.dependencies]
+acdc-parser = { git = "https://github.com/nlopes/acdc", rev = "7ecac0fee78a0e476f3b3cb863c99eaaa54795a8" }
+acdc-converters-core = { git = "https://github.com/nlopes/acdc", rev = "7ecac0fee78a0e476f3b3cb863c99eaaa54795a8" }
+acdc-converters-html = { git = "https://github.com/nlopes/acdc", rev = "7ecac0fee78a0e476f3b3cb863c99eaaa54795a8" }
+
+asguard-core = { path = "crates/core" }
+asguard-render = { path = "crates/render" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }

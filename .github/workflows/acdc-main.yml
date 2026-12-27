@@ -1,0 +1,49 @@
+# Early warning of acdc API changes: build and test against acdc `main`
+# instead of the pinned revision. This workflow isn't a required check, so a
+# failure here never blocks `main`; it opens (or comments on) an issue instead.
+name: acdc main
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  acdc-main:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: nlopes/acdc
+          ref: main
+          path: refs/acdc
+      - name: acdc revision
+        id: acdc
+        run: echo "rev=$(git -C refs/acdc rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Not --locked: the patch rewrites Cargo.lock to the checkout's paths.
+      - run: cargo test --workspace --all-features --config .cargo/acdc-local.toml
+      - name: Report the failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REV: ${{ steps.acdc.outputs.rev }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Build fails against acdc main"
+          body="Fails at acdc \`$REV\`: $RUN"
+          number=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

@@ -12,7 +12,7 @@ Everything else builds on a workspace that is reproducible from a fresh clone an
 - acdc crates from one pinned git revision; `[patch]` pointing at `refs/acdc` for local experiments, off by default.
 - Licence `MIT OR Apache-2.0`, with both licence files.
 - CI: build, test, clippy and fmt on the pinned revision; a scheduled job that builds against acdc `main`; musl targets `x86_64` and `aarch64`.
-- Minimum Rust 1.88, following `acdc-parser`.
+- Minimum Rust 1.98: `acdc-parser` declares 1.88, but the converters need 1.98.
 
 ## Done when
 

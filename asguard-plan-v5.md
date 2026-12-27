@@ -110,7 +110,7 @@ Nothing more. The conversion-time xref resolver (#649) maps the migrated `{filen
 
 [acdc](https://github.com/nlopes/acdc) is a Rust AsciiDoc parser and converter. The crates Asguard uses:
 
-- **`acdc-parser`** 0.11.0 on crates.io, plus unreleased changes on `main` that are due as 0.12.0 (minimum Rust 1.88). It turns source into an AST read through typed handles (`DocumentRef`, `*Ref`, matched with `BlockKind` and `InlineKind`), with a preprocessor for includes, conditionals and attributes.
+- **`acdc-parser`** 0.11.0 on crates.io, plus unreleased changes on `main` that are due as 0.12.0 (minimum Rust 1.88; the converters need 1.98). It turns source into an AST read through typed handles (`DocumentRef`, `*Ref`, matched with `BlockKind` and `InlineKind`), with a preprocessor for includes, conditionals and attributes.
 - **`acdc-converters-core`** 0.3.0: shared visitor traits, TOC, xref display, `TraversalContext` (attribute state at each body position), `InlineTextTransform` (plain text from inline content), block renderers and docinfo hooks (`render`, `docinfo`), and subtree selection (`subtree`).
 - **`acdc-converters-html`** 0.3.0: an HTML5 converter checked against Asciidoctor, with `Standard` and `Semantic` variants.
 
@@ -560,8 +560,8 @@ All interim code lives in one `postprocess` module, removed piece by piece as up
 ## 6. Packaging and developer experience
 
 - **Targets:** `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`. Upstream release binaries are glibc 2.28+, so musl builds are tested in Asguard's CI.
-- **Rust:** 1.88 minimum, following `acdc-parser`.
-- **No C dependencies.** acdc's parser and highlighting are pure Rust. Remote includes go through the provider with the SSG's rustls HTTP client, rather than acdc's `network` feature.
+- **Rust:** 1.98 minimum. `acdc-parser` declares 1.88, but the converter crates declare nothing and use APIs stabilised up to 1.98 (`Vec::push_mut`, `map_or_default`); checked 2026-12-22 at `7ecac0fee`. CI checks 1.98.
+- **One C dependency, with highlighting.** acdc's parser is pure Rust, but acdc turns on giallo's `dump` feature, which decompresses the bundled grammars with the C zstd library (`zstd-sys`). The musl builds therefore need a musl C compiler (`musl-tools`); `--no-default-features` builds with no C. Remote includes go through the provider with the SSG's rustls HTTP client, rather than acdc's `network` feature.
 - **Features:** remote includes and diagram rendering behind Cargo features; forward `highlighting`.
 - **Dependencies:** all acdc crates from one pinned git revision. Parser 0.12.0 will put the typed read API on crates.io, but the converters are unpublished and must use the same parser, so the pin stays until they are published (P4). CI also builds against acdc `main`.
 - **Dev server:** axum and `notify`, with WebSocket live reload driven by the include graph, and the provider's in-memory overlay for unsaved content.
