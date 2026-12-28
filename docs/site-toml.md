@@ -1,12 +1,13 @@
 # `site.toml`
 
-A site has one `site.toml`, in the site directory (`--site <DIR>`, default the current directory). An unknown key is an error, reported with its line and column. Later issues add their own settings (Collections, Listings, Menus, Redirect Rules).
+A site has one `site.toml`, in the Site Directory (`--site <DIR>`, default the current directory), usually the root of the site's repository. Includes can read any file inside the Site Directory, symlinks resolved, and nothing outside it. An unknown key is an error, reported with its line and column. Later issues add their own settings (Collections, Listings, Menus, Redirect Rules).
 
 ## Settings
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `title` | string | required | The site title. Documents get it as `site-title`. |
+| `content` | string | `content` | The Content Folder, relative to the Site Directory and inside it. It must exist. |
 | `url` | string | none | The absolute site URL, `http://` or `https://`, with no query or fragment. A trailing `/` is added. Documents get it as `site-url`. Without it, links are root-relative and no Feeds or sitemap are written. |
 | `publish_drafts` | boolean | `false` | Publish Drafts. The `draft` Profile sets it. |
 | `feeds.enabled` | boolean | on when `url` is set | Write Feeds. `true` without `url` is an error. |

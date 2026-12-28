@@ -241,3 +241,50 @@ fn include_budget() {
     let err = message("title = \"S\"\n[includes]\nmax_total_bytes = -1\n", &[]);
     assert!(err.starts_with("site.toml:3:19:"), "{err}");
 }
+
+#[test]
+fn content_defaults_to_content() {
+    assert_eq!(
+        config("title = \"S\"\n", &[]).unwrap().content,
+        Path::new("content")
+    );
+    let site = config("title = \"S\"\ncontent = \"docs/modules\"\n", &[]).unwrap();
+    assert_eq!(site.content, Path::new("docs/modules"));
+}
+
+#[test]
+fn content_must_be_inside_the_site_directory() {
+    for value in ["../elsewhere", "/srv/content", "docs/../../x", ""] {
+        let err = message(&format!("title = \"S\"\ncontent = \"{value}\"\n"), &[]);
+        assert!(
+            err.starts_with("site.toml:2:11: `content` must be a folder inside the site directory"),
+            "{value}: {err}"
+        );
+    }
+}
+
+#[test]
+fn load_checks_the_content_folder_exists() {
+    let dir = std::env::temp_dir().join(format!("asguard-config-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("site.toml"), "title = \"S\"\n").unwrap();
+
+    let err = super::load(&dir, &[])
+        .expect_err("no content folder")
+        .to_string();
+    assert!(err.ends_with("the content folder `content` doesn't exist. Create it, or set `content` to another folder"), "{err}");
+
+    std::fs::write(dir.join("site.toml"), "title = \"S\"\ncontent = \"docs\"\n").unwrap();
+    let err = super::load(&dir, &[])
+        .expect_err("no docs folder")
+        .to_string();
+    assert!(
+        err.ends_with("site.toml:2:11: the content folder `docs` doesn't exist"),
+        "{err}"
+    );
+
+    std::fs::create_dir(dir.join("docs")).unwrap();
+    assert_eq!(super::load(&dir, &[]).unwrap().content, Path::new("docs"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -1,0 +1,15 @@
+= Sandbox test
+
+include::partials/ok.adoc[]
+
+include::partials/attrs.adoc[]
+
+Product: {product}
+
+include::../outside.adoc[]
+
+include::partials/link.adoc[]
+
+include::partials/missing.adoc[opts=optional]
+
+include::partials/also-missing.adoc[]

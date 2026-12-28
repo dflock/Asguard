@@ -4,6 +4,14 @@ Asguard is a static site generator that treats the AsciiDoc document model as th
 
 ## Sources
 
+**Site Directory**:
+The folder that holds `site.toml`, usually a repository's root. Includes can read any file inside it and nothing outside it.
+_Avoid_: Project root, site root (ambiguous with the content folder)
+
+**Content Folder**:
+The folder inside the Site Directory whose files become Pages, Partials, Site Files and Static Files. `content` unless `site.toml` names another.
+_Avoid_: Source folder, content root
+
 **Page**:
 An AsciiDoc source file that produces an output URL.
 _Avoid_: Post, article, document (when meaning the file)

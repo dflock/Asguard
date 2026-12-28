@@ -23,6 +23,9 @@ pub const FILE_NAME: &str = "site.toml";
 /// Drafts and sets the `draft` attribute. A `[profiles.draft]` table adds to it.
 pub const DRAFT_PROFILE: &str = "draft";
 
+/// The default for `content`.
+pub const DEFAULT_CONTENT_DIR: &str = "content";
+
 /// The default for `includes.max_total_bytes`: 64 MiB, acdc's own default.
 pub const DEFAULT_MAX_TOTAL_INCLUDE_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -60,6 +63,9 @@ pub struct SiteConfig {
     pub profiles: Vec<String>,
     /// The site title, given to documents as `site-title`.
     pub title: String,
+    /// The content folder, relative to the site directory. Includes can read
+    /// anything in the site directory, not only the content folder.
+    pub content: PathBuf,
     /// The absolute site URL, ending in `/`, given to documents as
     /// `site-url`. Without one, links are root-relative and no Feeds or
     /// sitemap are written.
@@ -173,6 +179,7 @@ impl fmt::Display for Located {
 #[serde(deny_unknown_fields)]
 struct Layer {
     title: Option<Spanned<String>>,
+    content: Option<Spanned<String>>,
     url: Option<Spanned<String>>,
     publish_drafts: Option<bool>,
     feeds: Option<Toggle>,
@@ -229,7 +236,7 @@ pub fn load(site_dir: &Path, profiles: &[String]) -> Result<SiteConfig, ConfigEr
         path: path.clone(),
         source,
     })?;
-    parse(&source, &path, profiles)
+    parse_in(&source, &path, profiles, Some(site_dir))
 }
 
 /// Parse `site.toml` source and apply `profiles` in order. `path` is used in
@@ -240,6 +247,17 @@ pub fn load(site_dir: &Path, profiles: &[String]) -> Result<SiteConfig, ConfigEr
 /// Returns [`ConfigError`] when the source isn't valid or a Profile isn't
 /// defined.
 pub fn parse(source: &str, path: &Path, profiles: &[String]) -> Result<SiteConfig, ConfigError> {
+    parse_in(source, path, profiles, None)
+}
+
+/// [`parse`], also checking that the content folder exists when `site_dir`
+/// is given.
+fn parse_in(
+    source: &str,
+    path: &Path,
+    profiles: &[String],
+    site_dir: Option<&Path>,
+) -> Result<SiteConfig, ConfigError> {
     let error = |span: Option<Range<usize>>, message: String| {
         ConfigError::Invalid(Located {
             path: path.to_owned(),
@@ -309,6 +327,8 @@ pub fn parse(source: &str, path: &Path, profiles: &[String]) -> Result<SiteConfi
     let Some(title) = resolved.title else {
         return Err(error(None, "`title` is required".to_owned()));
     };
+    let content =
+        content_folder(resolved.content.take(), site_dir).map_err(|(s, m)| error(s, m))?;
     let url = match resolved.url {
         Some(url) => {
             let span = url.span();
@@ -323,6 +343,7 @@ pub fn parse(source: &str, path: &Path, profiles: &[String]) -> Result<SiteConfi
     Ok(SiteConfig {
         profiles: profiles.to_vec(),
         title: title.into_inner(),
+        content,
         url,
         publish_drafts: resolved.publish_drafts,
         feeds,
@@ -339,6 +360,7 @@ pub fn parse(source: &str, path: &Path, profiles: &[String]) -> Result<SiteConfi
 #[derive(Default)]
 struct Resolved {
     title: Option<Spanned<String>>,
+    content: Option<Spanned<String>>,
     url: Option<Spanned<String>>,
     publish_drafts: bool,
     feeds: Option<Spanned<bool>>,
@@ -372,6 +394,9 @@ impl Resolved {
     fn apply_settings(&mut self, layer: Layer) {
         if layer.title.is_some() {
             self.title = layer.title;
+        }
+        if layer.content.is_some() {
+            self.content = layer.content;
         }
         if layer.url.is_some() {
             self.url = layer.url;
@@ -423,6 +448,50 @@ fn reserved_attribute(
         }
     }
     Ok(())
+}
+
+/// The Content Folder, checked to exist when `site_dir` is given.
+fn content_folder(
+    content: Option<Spanned<String>>,
+    site_dir: Option<&Path>,
+) -> Result<PathBuf, (Option<Range<usize>>, String)> {
+    let (dir, span) = match content {
+        Some(content) => {
+            let span = content.span();
+            let dir = content_dir(content.get_ref()).map_err(|m| (Some(span.clone()), m))?;
+            (dir, Some(span))
+        }
+        None => (PathBuf::from(DEFAULT_CONTENT_DIR), None),
+    };
+    match site_dir {
+        Some(site_dir) if !site_dir.join(&dir).is_dir() => {
+            let mut message = format!("the content folder `{}` doesn't exist", dir.display());
+            if span.is_none() {
+                message.push_str(". Create it, or set `content` to another folder");
+            }
+            Err((span, message))
+        }
+        _ => Ok(dir),
+    }
+}
+
+/// A folder inside the site directory, written relative to it.
+fn content_dir(value: &str) -> Result<PathBuf, String> {
+    let path = Path::new(value);
+    let inside = !value.is_empty()
+        && path.components().all(|part| {
+            matches!(
+                part,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        });
+    if inside {
+        Ok(path.components().collect())
+    } else {
+        Err(format!(
+            "`content` must be a folder inside the site directory, written relative to it, not `{value}`"
+        ))
+    }
 }
 
 fn site_url(value: &str) -> Result<Url, String> {

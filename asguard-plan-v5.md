@@ -47,7 +47,7 @@ A throwaway script in `tools/migrate-pelican/` rewrites the content on a branch 
   - `link:{filename}x.adoc++[text]` becomes `xref:x.adoc[text]`.
   - `{static}/images/…` becomes the root-relative `/images/…`, checked against the Static Files.
   - `{slug}` inside paths becomes `{page-slug}`.
-- **Includes:** the four includes that read outside the site are copied into `includes/` as snapshots, and the two missing gig playlists are fixed or removed. v1 has no extra include roots, so builds are reproducible anywhere.
+- **Includes:** the include sandbox is the Site Directory (the repository root, which holds `site.toml`), and the content stays in `content/`. So `opml2adoc.py` and the TOC plugin, which are in the repository, stay live includes. The two that read outside the repository (`simple-readability.css` and `update-eget.sh`) are copied into `includes/` as snapshots, and the two missing gig playlists are fixed or removed. v1 has no extra include roots, so builds are reproducible anywhere.
 - **Raw HTML** in `pages/` (`cv.html`, `enumbers.html`) becomes Static Files: copied as-is, and known to the Site Model by URL only.
 
 ### URLs and redirects
@@ -290,7 +290,8 @@ impl IncludeSourceProvider for SiteIncludes {
 ```
 
 - **Recording** catches attributes-only includes and missing `opts=optional` targets. Includes in inactive conditionals or outside a `lines=` selection aren't read, which is right for dependency tracking.
-- **Sandbox refusals** are reported from the provider's own records, since acdc's warning drops the reason (P7).
+- **Sandbox refusals** are reported at the include line with the provider's reason, which acdc keeps in `WarningKind::IncludeSource` (P7, fixed). acdc's own warning text still leaves the reason out.
+- **Remote includes:** without `allow-uri-read`, acdc doesn't ask the provider for a URL. It warns at the include line.
 - **Remote includes** stay off unless enabled. Then an allowlist of hosts applies, the caller sets `allow-uri-read`, and the provider fetches with the SSG's own HTTP client.
 - **Fallback** if the provider ever proves unsuitable: `Safe` mode with `with_base_dir(site_root)`, with root-relative entry includes and no symlink checks (P2 would fix both).
 

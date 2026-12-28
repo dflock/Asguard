@@ -8,7 +8,7 @@ Every later stage needs to know what kind of file it's looking at.
 
 ## Scope
 
-- Walk the content tree and classify each file as a Page, Partial (`_` prefix or `partials/`), Site File (`nav.adoc`, `_attributes.adoc`) or Static File (configured static folders, and non-AsciiDoc files such as `pages/cv.html`).
+- Walk the Content Folder (`content` in `site.toml`, default `content`, already in `SiteConfig::content`) and classify each file as a Page, Partial (`_` prefix or `partials/`), Site File (`nav.adoc`, `_attributes.adoc`) or Static File (configured static folders, and non-AsciiDoc files such as `pages/cv.html`).
 - Ignore rules from `site.toml`.
 - Stable ordering, so output doesn't depend on file system order.
 
