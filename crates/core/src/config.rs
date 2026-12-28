@@ -25,6 +25,9 @@ pub const FILE_NAME: &str = "site.toml";
 /// Drafts and sets the `draft` attribute. A `[profiles.draft]` table adds to it.
 pub const DRAFT_PROFILE: &str = "draft";
 
+/// The default for `timezone`.
+pub const DEFAULT_TIMEZONE: &str = "UTC";
+
 /// The default for `content`.
 pub const DEFAULT_CONTENT_DIR: &str = "content";
 
@@ -65,6 +68,11 @@ pub struct SiteConfig {
     pub profiles: Vec<String>,
     /// The site title, given to documents as `site-title`.
     pub title: String,
+    /// The IANA time zone for dates without an offset, and for the day of a
+    /// dated URL.
+    pub timezone: String,
+    /// The author of Pages whose header names none.
+    pub author: Option<String>,
     /// The content folder, relative to the site directory. Includes can read
     /// anything in the site directory, not only the content folder.
     pub content: PathBuf,
@@ -88,6 +96,14 @@ pub struct SiteConfig {
     pub attributes: BTreeMap<String, Attribute>,
     /// Attributes from the applied Profiles. Documents can't override them.
     pub locked_attributes: BTreeMap<String, Attribute>,
+}
+
+impl SiteConfig {
+    /// The site time zone. `timezone` was checked when the file was loaded.
+    #[must_use]
+    pub fn time_zone(&self) -> jiff::tz::TimeZone {
+        jiff::tz::TimeZone::get(&self.timezone).unwrap_or(jiff::tz::TimeZone::UTC)
+    }
 }
 
 /// The value given to an AsciiDoc attribute.
@@ -183,6 +199,8 @@ impl fmt::Display for Located {
 #[serde(deny_unknown_fields)]
 struct Layer {
     title: Option<Spanned<String>>,
+    timezone: Option<Spanned<String>>,
+    author: Option<String>,
     content: Option<Spanned<String>>,
     url: Option<Spanned<String>>,
     publish_drafts: Option<bool>,
@@ -334,6 +352,7 @@ fn parse_in(
     };
     let content =
         content_folder(resolved.content.take(), site_dir).map_err(|(s, m)| error(s, m))?;
+    let timezone = time_zone_name(resolved.timezone.take()).map_err(|(s, m)| error(s, m))?;
     let url = match resolved.url {
         Some(url) => {
             let span = url.span();
@@ -348,6 +367,8 @@ fn parse_in(
     Ok(SiteConfig {
         profiles: profiles.to_vec(),
         title: title.into_inner(),
+        timezone,
+        author: resolved.author.take(),
         content,
         url,
         publish_drafts: resolved.publish_drafts,
@@ -366,6 +387,8 @@ fn parse_in(
 #[derive(Default)]
 struct Resolved {
     title: Option<Spanned<String>>,
+    timezone: Option<Spanned<String>>,
+    author: Option<String>,
     content: Option<Spanned<String>>,
     url: Option<Spanned<String>>,
     publish_drafts: bool,
@@ -404,6 +427,12 @@ impl Resolved {
         }
         if layer.content.is_some() {
             self.content = layer.content;
+        }
+        if layer.timezone.is_some() {
+            self.timezone = layer.timezone;
+        }
+        if layer.author.is_some() {
+            self.author = layer.author;
         }
         if layer.url.is_some() {
             self.url = layer.url;
@@ -458,6 +487,22 @@ fn reserved_attribute(
         }
     }
     Ok(())
+}
+
+/// The `timezone` setting, checked against the time zone database.
+fn time_zone_name(name: Option<Spanned<String>>) -> Result<String, (Option<Range<usize>>, String)> {
+    let Some(name) = name else {
+        return Ok(DEFAULT_TIMEZONE.to_owned());
+    };
+    let span = name.span();
+    let name = name.into_inner();
+    match jiff::tz::TimeZone::get(&name) {
+        Ok(_) => Ok(name),
+        Err(err) => Err((
+            Some(span),
+            format!("`timezone` isn't a known IANA time zone, such as `America/Vancouver`: {err}"),
+        )),
+    }
 }
 
 /// The Content Folder, checked to exist when `site_dir` is given.

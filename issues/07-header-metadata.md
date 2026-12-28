@@ -2,6 +2,8 @@
 
 **Milestone:** M1 · **Depends on:** [#3](03-parser-converter-config.md) · **Plan:** §4 Header as metadata, §0 Content migration
 
+**Status:** implemented (2026-12-28) in `asguard_core::meta`; reference in `docs/page-metadata.md`. New `site.toml` keys `timezone` and `author`. "Done when" was checked with the migration's metadata rules applied in memory, since `refs/content` isn't migrated yet; that check found gaps in the migration rules, recorded in #11.
+
 ## Why
 
 Page metadata comes from the AsciiDoc header, not front matter.

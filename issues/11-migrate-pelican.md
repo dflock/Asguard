@@ -14,6 +14,23 @@ Content stays portable AsciiDoc, so Pelican-isms are converted once rather than 
 - Copy the two includes from outside the repository (`simple-readability.css`, `update-eget.sh`) into `includes/`; fix or remove the two missing playlists. The two in the repository (`opml2adoc.py`, `plugins/extract_asciidoc_toc/`) stay, because the include sandbox is the Site Directory.
 - Leave `cv.html` and `enumbers.html` as Static Files.
 
+## Found while doing #7 (2026-12-28)
+
+A check of `refs/content` with the metadata rules applied in memory found more than plan §0 covers:
+
+- **The header ends at the first blank line.** 28 of the 29 posts that already have a `= Title` line have a blank line between it and their attributes, so `:date:`, `:slug:` and `:tags:` are body attributes there. Pelican's reader took them anyway; Asguard and Asciidoctor don't. Remove that blank line.
+- **`:meta_description:`** is on 105 Pages, but §0 mapped only `:summary:` (6). Decided: both become `:description:`, the one description key (plan §0 updated).
+- **`:created:`** is on 30 Pages, unmapped. Decided: it becomes `:page-draftdate:`, except on gig reviews (below).
+- **Gig reviews** (`:template: review`, 6 Pages): `:date:` is the gig date, and `:created:` is when the review was published. Decided:
+  - `:created:` becomes `:page-pubdate:`, and `:date:` becomes `:page-gigdate:`. Reviews get no draftdate.
+  - The four published reviews (Florence + the Machine, Morcheeba, Nick Cave & Warren Ellis, Sigur Rós) get new dated URLs. Each gets its old URL as a `:page-aliases:` entry, such as `/blog/2022/10/04/review-florence-the-machine-gig/`. They also move in post order and may show again in feed readers; that's accepted.
+  - `gigdate` stays text for templates to format; Asguard parses only its three lifecycle dates.
+- **Theme keys** get the `page-` prefix so templates see them: `:thumbnail:` (16), `:artist:`, `:venue:`, `:rating:`, `:setlist:` (6–7 each), `:homepage:`, `:github:`, `:extra_css:`, `:schema:`, `:figure_numbers:`. Names stay one word where they are (`gigdate`, not `gig-date`), because hyphenated names are awkward in templates. `:toc:` stays as it is.
+- **`:setlist:`** comes as a bare playlist ID, a full URL or a `VL`-prefixed ID, and is empty on two drafts. Open: normalise to full URLs here, or leave it to the template.
+- **Two dates** have a `T` before the offset (`2021-06-16 20:43:05T-07:00`), which Asguard rejects. Write every date as `YYYY-MM-DD HH:MM:SS±HH:MM`.
+
+With those applied, all 132 posts get a title, a publication date and a slug; `stats/stats.adoc` (retired) has no title.
+
 ## Done when
 
 - After the script, no Pelican metadata keys or `{filename}`/`{static}` references remain.

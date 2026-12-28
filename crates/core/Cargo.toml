@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 acdc-parser.workspace = true
+acdc-converters-core.workspace = true
+jiff.workspace = true
 miette.workspace = true
 serde.workspace = true
 serde_json.workspace = true

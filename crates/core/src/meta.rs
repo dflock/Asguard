@@ -1,0 +1,396 @@
+//! Page metadata from the AsciiDoc header (plan v5 §4 "Header as metadata",
+//! issue #7). There is no front matter: the title, author line, revision line
+//! and attribute entries are the metadata.
+
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
+
+use acdc_converters_core::{InlineTextTransform, author_name, document_attribute_text};
+use acdc_parser::ast::{DocumentAttributesRef, DocumentRef};
+use jiff::{
+    ZonedDateTime,
+    civil::{Date, DateTime, Time},
+    tz::{Offset, TimeZone},
+};
+
+use crate::{
+    config::SiteConfig,
+    diagnostics::{Diagnostic, Severity},
+};
+
+/// The prefix of Page attributes, which templates see without it.
+pub const PAGE_PREFIX: &str = "page-";
+
+/// What a Page's header says about it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageMeta {
+    /// The title as plain text, with the subtitle joined back on after `: `.
+    /// `None` when the Page has no title.
+    pub title: Option<String>,
+    /// From the header's author line or `:author:`, or else the site's
+    /// `author`.
+    pub authors: Vec<Author>,
+    /// `:page-slug:`, or the file name without its extension.
+    pub slug: String,
+    /// `:description:`.
+    pub description: Option<String>,
+    /// `:keywords:`, split at commas.
+    pub keywords: Vec<String>,
+    /// `:page-tags:` split at commas, or else the keywords.
+    pub tags: Vec<String>,
+    /// `:page-draftdate:`, in the site time zone.
+    pub draftdate: Option<ZonedDateTime>,
+    /// `:page-pubdate:`, in the site time zone.
+    pub pubdate: Option<ZonedDateTime>,
+    /// `revdate`, from `:revdate:` or the revision line, in the site time zone.
+    pub revdate: Option<ZonedDateTime>,
+    /// `revnumber`, for versioned docs.
+    pub revnumber: Option<String>,
+    /// `revremark`, a note on what changed.
+    pub revremark: Option<String>,
+    /// `:page-draft:` is set.
+    pub draft: bool,
+    /// `:page-unlisted:` is set.
+    pub unlisted: bool,
+    /// Every `page-*` attribute at the end of the header, without the prefix
+    /// (`:page-layout: review` is `layout`).
+    pub attributes: BTreeMap<String, String>,
+}
+
+/// One author.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Author {
+    /// The full name.
+    pub name: String,
+    /// The email address, if the header gives one.
+    pub email: Option<String>,
+}
+
+/// Read the metadata of `doc`, the parse of the Page at `page`. `source` is
+/// the Page's text, used to locate problems. Problems with dates come back as
+/// diagnostics.
+#[must_use]
+pub fn page_meta(
+    doc: DocumentRef<'_>,
+    page: &Path,
+    source: &str,
+    site: &SiteConfig,
+) -> (PageMeta, Vec<Diagnostic>) {
+    let attributes = doc.attributes();
+    let text = |name: &str| {
+        document_attribute_text(attributes.get(name))
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+    };
+    let mut diagnostics = Vec::new();
+    let tz = site.time_zone();
+    let mut date = |name: &str| {
+        let value = text(name)?;
+        match parse_date(&value, &tz) {
+            Ok(date) => Some(date),
+            Err(reason) => {
+                diagnostics.push(located(
+                    Diagnostic::new(
+                        Severity::Error,
+                        "invalid-date",
+                        format!("`{name}` isn't a date: {reason}"),
+                    )
+                    .with_advice(
+                        "Write dates as `2024-05-08`, `2024-05-08 14:30` or `2024-05-08 14:30:00-07:00`. Without an offset, the time is in the site's `timezone`.",
+                    ),
+                    page,
+                    source,
+                    name,
+                ));
+                None
+            }
+        }
+    };
+    let draftdate = date("page-draftdate");
+    let pubdate = date("page-pubdate");
+    let revdate = date("revdate");
+
+    diagnostics.extend(
+        date_order(draftdate.as_ref(), pubdate.as_ref(), revdate.as_ref())
+            .into_iter()
+            .map(|(name, diagnostic)| located(diagnostic, page, source, name)),
+    );
+
+    let keywords = list(text("keywords").as_deref());
+    let tags = match text("page-tags") {
+        Some(tags) => list(Some(&tags)),
+        None => keywords.clone(),
+    };
+    let meta = PageMeta {
+        title: title(doc),
+        authors: authors(doc, site),
+        slug: text("page-slug").unwrap_or_else(|| file_stem(page)),
+        description: text("description"),
+        keywords,
+        tags,
+        draftdate,
+        pubdate,
+        revdate,
+        revnumber: text("revnumber"),
+        revremark: text("revremark"),
+        draft: is_set(attributes, "page-draft"),
+        unlisted: is_set(attributes, "page-unlisted"),
+        attributes: page_attributes(attributes),
+    };
+    (meta, diagnostics)
+}
+
+/// A `date-order` warning for each pair of dates that's out of order, with
+/// the name of the entry to point at.
+fn date_order(
+    draftdate: Option<&ZonedDateTime>,
+    pubdate: Option<&ZonedDateTime>,
+    revdate: Option<&ZonedDateTime>,
+) -> Vec<(&'static str, Diagnostic)> {
+    [
+        (draftdate, pubdate, "page-draftdate", "page-pubdate"),
+        (pubdate, revdate, "page-pubdate", "revdate"),
+    ]
+    .into_iter()
+    .filter_map(|(earlier, later, earlier_name, later_name)| {
+        let (Some(earlier), Some(later)) = (earlier, later) else {
+            return None;
+        };
+        (earlier > later).then(|| {
+            let message = format!(
+                "`{earlier_name}` ({}) is after `{later_name}` ({})",
+                earlier.date(),
+                later.date()
+            );
+            (
+                earlier_name,
+                Diagnostic::new(Severity::Warning, "date-order", message),
+            )
+        })
+    })
+    .collect()
+}
+
+/// The header's authors, or else the site's `author`.
+fn authors(doc: DocumentRef<'_>, site: &SiteConfig) -> Vec<Author> {
+    let mut authors: Vec<Author> = doc
+        .header()
+        .map(|header| {
+            header
+                .authors()
+                .map(|author| Author {
+                    name: author_name(author),
+                    email: author.email().map(str::to_owned),
+                })
+                .filter(|author| !author.name.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    if authors.is_empty()
+        && let Some(name) = &site.author
+    {
+        authors.push(Author {
+            name: name.clone(),
+            email: None,
+        });
+    }
+    authors
+}
+
+/// The title as plain text: `InlineTextTransform` with rendered text and
+/// decoded character references. acdc splits a title at its last `: `, so the
+/// subtitle is joined back on (S2).
+fn title(doc: DocumentRef<'_>) -> Option<String> {
+    let header = doc.header()?;
+    let transform = InlineTextTransform::default()
+        .rendered()
+        .decode_char_refs(true);
+    let mut title = transform.content_to_string(header.title()?);
+    if let Some(subtitle) = header.subtitle() {
+        title.push_str(": ");
+        title.push_str(&transform.content_to_string(subtitle));
+    }
+    let title = title.trim().to_owned();
+    (!title.is_empty()).then_some(title)
+}
+
+fn is_set(attributes: DocumentAttributesRef<'_>, name: &str) -> bool {
+    attributes
+        .get(name)
+        .is_some_and(|value| value.is_presence() || value.as_str().is_some())
+}
+
+fn page_attributes(attributes: DocumentAttributesRef<'_>) -> BTreeMap<String, String> {
+    attributes
+        .iter()
+        .filter_map(|(name, value)| {
+            let key = name.strip_prefix(PAGE_PREFIX)?;
+            let value = document_attribute_text(Some(value))?;
+            Some((key.to_owned(), value.to_owned()))
+        })
+        .collect()
+}
+
+/// Comma-separated values, trimmed, without empty ones.
+fn list(value: Option<&str>) -> Vec<String> {
+    value
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn file_stem(page: &Path) -> String {
+    page.file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Point a diagnostic at the `:name:` entry in the Page's source, if it's
+/// there. It may come from an include or a default instead.
+fn located(diagnostic: Diagnostic, page: &Path, source: &str, name: &str) -> Diagnostic {
+    let entry = format!(":{name}:");
+    let line = source
+        .lines()
+        .position(|line| line.starts_with(&entry))
+        .and_then(|index| u32::try_from(index + 1).ok());
+    if let Some(line) = line {
+        return diagnostic.at(page, line, 1);
+    }
+    let mut diagnostic = diagnostic;
+    diagnostic.place = Some(crate::diagnostics::Place {
+        file: PathBuf::from(page),
+        line: None,
+        column: None,
+    });
+    diagnostic
+}
+
+/// Parse a date, with an optional time and offset, into the site time zone.
+///
+/// Accepted: `2024-05-08` (midnight), `2024-05-08 14:30`, `2024-05-08
+/// 14:30:00` or `2024-05-08T14:30:00.250`, each optionally followed by an
+/// offset: `Z`, `-07:00`, `-0700` or `-07`, with or without a space before
+/// it. Month, day and hour may have one digit. Without an offset, the time is
+/// in `tz`.
+///
+/// # Errors
+///
+/// Returns what's wrong with `value`.
+pub fn parse_date(value: &str, tz: &TimeZone) -> Result<ZonedDateTime, String> {
+    let value = value.trim();
+    let (date_part, rest) = match value.find([' ', 'T']) {
+        Some(index) => (&value[..index], value[index + 1..].trim_start()),
+        None => (value, ""),
+    };
+    let date = parse_civil_date(date_part)?;
+    if rest.is_empty() {
+        return date
+            .to_zoned_datetime(tz.clone())
+            .map_err(|err| format!("{err}"));
+    }
+    let offset_at = rest.find(['Z', 'z', '+', '-', ' ']).unwrap_or(rest.len());
+    let time = parse_time(rest[..offset_at].trim_end())?;
+    let offset = parse_offset(&rest[offset_at..])?;
+    let datetime = DateTime::from_parts(date, time);
+    match offset {
+        Some(offset) => offset
+            .to_timestamp(datetime)
+            .map(|timestamp| timestamp.to_zoned_datetime(tz.clone()))
+            .map_err(|err| format!("{err}")),
+        None => datetime
+            .to_zoned_datetime(tz.clone())
+            .map_err(|err| format!("{err}")),
+    }
+}
+
+fn number<T: std::str::FromStr>(
+    part: &str,
+    what: &str,
+    digits: std::ops::RangeInclusive<usize>,
+) -> Result<T, String> {
+    if digits.contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_digit()) {
+        part.parse().map_err(|_| format!("bad {what} `{part}`"))
+    } else {
+        Err(format!("bad {what} `{part}`"))
+    }
+}
+
+fn parse_civil_date(text: &str) -> Result<Date, String> {
+    let mut parts = text.split('-');
+    let (Some(year), Some(month), Some(day), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(format!("expected a date like `2024-05-08`, not `{text}`"));
+    };
+    Date::new(
+        number(year, "year", 4..=4)?,
+        number(month, "month", 1..=2)?,
+        number(day, "day", 1..=2)?,
+    )
+    .map_err(|err| format!("{err}"))
+}
+
+fn parse_time(text: &str) -> Result<Time, String> {
+    let (clock, fraction) = text.split_once('.').unwrap_or((text, ""));
+    let mut parts = clock.split(':');
+    let (Some(hour), Some(minute), second, None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(format!(
+            "expected a time like `14:30` or `14:30:00`, not `{text}`"
+        ));
+    };
+    let nanos = if fraction.is_empty() {
+        0
+    } else {
+        let digits: i32 = number(fraction, "fraction of a second", 1..=9)?;
+        let scale = 10_i32.pow(9 - u32::try_from(fraction.len()).unwrap_or(9));
+        digits * scale
+    };
+    Time::new(
+        number(hour, "hour", 1..=2)?,
+        number(minute, "minute", 2..=2)?,
+        second.map_or(Ok(0), |second| number(second, "second", 2..=2))?,
+        nanos,
+    )
+    .map_err(|err| format!("{err}"))
+}
+
+fn parse_offset(text: &str) -> Result<Option<Offset>, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if text.eq_ignore_ascii_case("z") {
+        return Ok(Some(Offset::UTC));
+    }
+    let bad = || format!("expected an offset like `Z`, `-07:00` or `-0700`, not `{text}`");
+    let (sign, digits) = match text.as_bytes()[0] {
+        b'+' => (1, &text[1..]),
+        b'-' => (-1, &text[1..]),
+        _ => return Err(bad()),
+    };
+    let digits = digits.replace(':', "");
+    let (hours, minutes) = match digits.len() {
+        2 => (&digits[..], "00"),
+        4 => (&digits[..2], &digits[2..]),
+        _ => return Err(bad()),
+    };
+    let hours: i32 = number(hours, "offset", 2..=2).map_err(|_| bad())?;
+    let minutes: i32 = number(minutes, "offset", 2..=2).map_err(|_| bad())?;
+    if hours > 25 || minutes > 59 {
+        return Err(bad());
+    }
+    Offset::from_seconds(sign * (hours * 3600 + minutes * 60))
+        .map(Some)
+        .map_err(|err| format!("{err}"))
+}
+
+#[cfg(test)]
+mod tests;

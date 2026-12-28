@@ -33,14 +33,16 @@ A throwaway script in `tools/migrate-pelican/` rewrites the content on a branch 
 
 - **Metadata:**
   - `:title:` becomes a `= Title` line.
-  - `:date:` becomes `:page-pubdate:`.
+  - `:date:` becomes `:page-pubdate:`, except on gig reviews, where it's the gig date and becomes `:page-gigdate:`. There `:created:` becomes `:page-pubdate:`, and the four published reviews keep their old URLs as Aliases.
+  - `:created:` becomes `:page-draftdate:` on other Pages.
   - `:modified:` becomes a `:revdate:` attribute entry. A revision line would need an author line first.
   - `:slug:` becomes `:page-slug:`.
   - `:tags:` becomes `:page-tags:`.
   - `:category:` is dropped when it matches the folder, and becomes `:page-category:` otherwise.
-  - `:summary:` becomes `:description:`.
+  - `:summary:` and `:meta_description:` become `:description:`, the one description key.
   - `:series:` becomes `:page-series:`.
   - `:template: review` becomes `:page-layout: review`.
+  - Theme keys get the `page-` prefix: `:artist:`, `:venue:`, `:rating:`, `:setlist:`, `:thumbnail:`, `:homepage:`, `:github:`, `:extra_css:`, `:schema:` and `:figure_numbers:`.
   - `:status: draft` becomes `:page-draft:`, and `:status: hidden` becomes `:page-unlisted:`.
   - The author comes from site config, not from a generated author line on every page.
 - **Links and images:**
