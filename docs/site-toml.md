@@ -8,6 +8,9 @@ A site has one `site.toml`, in the Site Directory (`--site <DIR>`, default the c
 |---|---|---|---|
 | `title` | string | required | The site title. Documents get it as `site-title`. |
 | `content` | string | `content` | The Content Folder, relative to the Site Directory and inside it. It must exist. |
+| `static` | list of patterns | empty | Static folders besides `static/`: everything in them is published as it is. See `docs/content-folder.md`. |
+| `partials` | list of patterns | empty | Partial folders besides `partials/`: AsciiDoc files in them are include-only. |
+| `ignore` | list of patterns | empty | Files and folders in the Content Folder that aren't part of the site. |
 | `timezone` | string | `UTC` | The IANA time zone, such as `America/Vancouver`, for dates without an offset and for the day in dated URLs. Asguard has its own copy of the time zone database, so builds don't depend on the machine. |
 | `author` | string | none | The author of Pages whose header names none. |
 | `url` | string | none | The absolute site URL, `http://` or `https://`, with no query or fragment. A trailing `/` is added. Documents get it as `site-url`. Without it, links are root-relative and no Feeds or sitemap are written. |
@@ -54,6 +57,9 @@ The author's site: a local preview by default, and `--profile publish` for the p
 ```toml
 title = "duncan\u00ADlock\u00AD.net"
 url = "http://duncanlock.test"
+static = ["images", "extras", "files"]
+partials = ["includes"]
+ignore = ["stats", "data", "vectors", "draft-posts", "*.gnumeric"]
 
 [feeds]
 enabled = false

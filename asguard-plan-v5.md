@@ -196,7 +196,7 @@ A Cargo workspace at the repository root: **core** (Site Model, include provider
 
 ### Build pipeline
 
-1. **Discover.** Walk the content tree. Files prefixed with `_` or in `partials/` are include-only.
+1. **Discover.** Walk the content tree, in path order. Files prefixed with `_` or in a Partial folder (`partials/`, or as configured) are include-only; `static`, `partials` and `ignore` patterns in `site.toml` classify the rest (`docs/content-folder.md`).
 2. **Parse** in parallel with rayon, one result per page, with the site's extension `Registry` in the parser options only when the site has site macros (none in v1), each with its own site include provider, with unknown block-macro warnings on.
 3. **Indexing.** Build the Site Model, which owns its data (ADR 0001), from each Document's references (including discrete headings), TOC entries, header attributes, summaries, index terms, bibliography and glossary entries, titled blocks, lifecycle markers, external URLs, image targets, site macros, Word Counts and Series. Drafts are indexed too. Store each Page's include set. Parse `nav.adoc` files.
 4. **Resolve.** Compute output URLs, register page aliases, and validate xrefs, navigation entries, local file links and image targets against the Site Model.

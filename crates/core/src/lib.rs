@@ -6,6 +6,7 @@ pub use acdc_parser;
 pub mod cascade;
 pub mod config;
 pub mod diagnostics;
+pub mod discovery;
 pub mod includes;
 pub mod meta;
 pub mod parse;

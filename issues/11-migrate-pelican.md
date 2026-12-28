@@ -27,6 +27,7 @@ A check of `refs/content` with the metadata rules applied in memory found more t
   - `gigdate` stays text for templates to format; Asguard parses only its three lifecycle dates.
 - **Theme keys** get the `page-` prefix so templates see them: `:thumbnail:` (16), `:artist:`, `:venue:`, `:rating:`, `:setlist:` (6–7 each), `:homepage:`, `:github:`, `:extra_css:`, `:schema:`, `:figure_numbers:`. Names stay one word where they are (`gigdate`, not `gig-date`), because hyphenated names are awkward in templates. `:toc:` stays as it is.
 - **`:setlist:`** comes as a bare playlist ID, a full URL or a `VL`-prefixed ID, and is empty on two drafts. Open: normalise to full URLs here, or leave it to the template.
+- **`site.toml`** for the migrated site (#5): `static = ["images", "extras", "files"]`, `partials = ["includes"]`, `ignore = ["stats", "data", "vectors", "draft-posts", "*.gnumeric"]`. Pelican published none of the ignored ones. `pelicanconf.py` and `publishconf.py` are in `refs/content` but not in the real Content Folder.
 - **Two dates** have a `T` before the offset (`2021-06-16 20:43:05T-07:00`), which Asguard rejects. Write every date as `YYYY-MM-DD HH:MM:SS±HH:MM`.
 
 With those applied, all 132 posts get a title, a publication date and a slug; `stats/stats.adoc` (retired) has no title.

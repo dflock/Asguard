@@ -105,3 +105,19 @@ fn cli_attributes_are_locked_or_soft() {
         "{stderr}"
     );
 }
+
+#[test]
+fn files_lists_each_kind() {
+    assert_eq!(
+        stdout(&["files"]),
+        "page\tindex.adoc\npartial\tpartials/note.adoc\n"
+    );
+    assert_eq!(stdout(&["files", "--kind", "page"]), "page\tindex.adoc\n");
+    assert_eq!(
+        stdout(&["files", "--kind", "static-file", "--ignored"]),
+        "ignored\t.gitkeep\n"
+    );
+    let output = asguard(&["files", "--kind", "post"]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown-kind"));
+}

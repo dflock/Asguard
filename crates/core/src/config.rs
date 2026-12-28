@@ -76,6 +76,14 @@ pub struct SiteConfig {
     /// The content folder, relative to the site directory. Includes can read
     /// anything in the site directory, not only the content folder.
     pub content: PathBuf,
+    /// Patterns for Static folders, besides `static/` (see
+    /// [`crate::discovery::Pattern`]).
+    #[serde(rename = "static")]
+    pub static_folders: Vec<String>,
+    /// Patterns for Partial folders, besides `partials/`.
+    pub partials: Vec<String>,
+    /// Patterns for files and folders that aren't part of the site.
+    pub ignore: Vec<String>,
     /// The absolute site URL, ending in `/`, given to documents as
     /// `site-url`. Without one, links are root-relative and no Feeds or
     /// sitemap are written.
@@ -234,6 +242,10 @@ struct Layer {
     timezone: Option<Spanned<String>>,
     author: Option<String>,
     content: Option<Spanned<String>>,
+    #[serde(rename = "static")]
+    static_folders: Option<Vec<Spanned<String>>>,
+    partials: Option<Vec<Spanned<String>>>,
+    ignore: Option<Vec<Spanned<String>>>,
     url: Option<Spanned<String>>,
     publish_drafts: Option<bool>,
     feeds: Option<Toggle>,
@@ -327,31 +339,7 @@ fn parse_in(
 
     reserved_attribute(&base.attributes).map_err(|(s, m)| error(Some(s), m))?;
 
-    let mut defined = BTreeMap::new();
-    if let Some(table) = base.profiles.take() {
-        for (name, layer) in table.into_inner() {
-            if !valid_profile_name(name.get_ref()) {
-                return Err(error(
-                    Some(name.span()),
-                    format!(
-                        "Profile name `{}` must start with a lowercase letter or digit and use only lowercase letters, digits, `-` and `_`",
-                        name.get_ref()
-                    ),
-                ));
-            }
-            if let Some(nested) = &layer.profiles {
-                return Err(error(
-                    Some(nested.span()),
-                    format!(
-                        "`profiles` can't be set inside the Profile `{}`",
-                        name.get_ref()
-                    ),
-                ));
-            }
-            reserved_attribute(&layer.attributes).map_err(|(s, m)| error(Some(s), m))?;
-            defined.insert(name.into_inner(), layer);
-        }
-    }
+    let defined = profile_layers(base.profiles.take()).map_err(|(s, m)| error(Some(s), m))?;
 
     let mut resolved = Resolved::default();
     resolved.apply_base(base);
@@ -385,6 +373,10 @@ fn parse_in(
     let content =
         content_folder(resolved.content.take(), site_dir).map_err(|(s, m)| error(s, m))?;
     let timezone = time_zone_name(resolved.timezone.take()).map_err(|(s, m)| error(s, m))?;
+    let static_folders =
+        patterns(resolved.static_folders.take(), "static").map_err(|(s, m)| error(s, m))?;
+    let partials = patterns(resolved.partials.take(), "partials").map_err(|(s, m)| error(s, m))?;
+    let ignore = patterns(resolved.ignore.take(), "ignore").map_err(|(s, m)| error(s, m))?;
     let url = match resolved.url {
         Some(url) => {
             let span = url.span();
@@ -402,6 +394,9 @@ fn parse_in(
         timezone,
         author: resolved.author.take(),
         content,
+        static_folders,
+        partials,
+        ignore,
         url,
         publish_drafts: resolved.publish_drafts,
         feeds,
@@ -416,6 +411,38 @@ fn parse_in(
     })
 }
 
+/// The Profiles defined in `site.toml`, checked.
+fn profile_layers(
+    profiles: Option<Spanned<BTreeMap<Spanned<String>, Layer>>>,
+) -> Result<BTreeMap<String, Layer>, (Range<usize>, String)> {
+    let mut defined = BTreeMap::new();
+    if let Some(table) = profiles {
+        for (name, layer) in table.into_inner() {
+            if !valid_profile_name(name.get_ref()) {
+                return Err((
+                    name.span(),
+                    format!(
+                        "Profile name `{}` must start with a lowercase letter or digit and use only lowercase letters, digits, `-` and `_`",
+                        name.get_ref()
+                    ),
+                ));
+            }
+            if let Some(nested) = &layer.profiles {
+                return Err((
+                    nested.span(),
+                    format!(
+                        "`profiles` can't be set inside the Profile `{}`",
+                        name.get_ref()
+                    ),
+                ));
+            }
+            reserved_attribute(&layer.attributes)?;
+            defined.insert(name.into_inner(), layer);
+        }
+    }
+    Ok(defined)
+}
+
 /// Settings as the layers are applied, before validation.
 #[derive(Default)]
 struct Resolved {
@@ -423,6 +450,9 @@ struct Resolved {
     timezone: Option<Spanned<String>>,
     author: Option<String>,
     content: Option<Spanned<String>>,
+    static_folders: Option<Vec<Spanned<String>>>,
+    partials: Option<Vec<Spanned<String>>>,
+    ignore: Option<Vec<Spanned<String>>>,
     url: Option<Spanned<String>>,
     publish_drafts: bool,
     feeds: Option<Spanned<bool>>,
@@ -466,6 +496,15 @@ impl Resolved {
         }
         if layer.author.is_some() {
             self.author = layer.author;
+        }
+        if layer.static_folders.is_some() {
+            self.static_folders = layer.static_folders;
+        }
+        if layer.partials.is_some() {
+            self.partials = layer.partials;
+        }
+        if layer.ignore.is_some() {
+            self.ignore = layer.ignore;
         }
         if layer.url.is_some() {
             self.url = layer.url;
@@ -539,6 +578,23 @@ fn cli_attribute(text: &str, spec: &str) -> Result<(String, Attribute), String> 
         return Err(format!("`-a {spec}`: attribute `{name}` is set by Asguard"));
     }
     Ok((name.to_owned(), value))
+}
+
+/// A list of discovery patterns, each checked.
+fn patterns(
+    list: Option<Vec<Spanned<String>>>,
+    setting: &str,
+) -> Result<Vec<String>, (Option<Range<usize>>, String)> {
+    list.unwrap_or_default()
+        .into_iter()
+        .map(|pattern| {
+            let span = pattern.span();
+            let pattern = pattern.into_inner();
+            crate::discovery::Pattern::new(&pattern)
+                .map(|_| pattern)
+                .map_err(|message| (Some(span), format!("`{setting}`: {message}")))
+        })
+        .collect()
 }
 
 /// The `timezone` setting, checked against the time zone database.

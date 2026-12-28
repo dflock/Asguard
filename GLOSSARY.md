@@ -17,7 +17,7 @@ An AsciiDoc source file that produces an output URL.
 _Avoid_: Post, article, document (when meaning the file)
 
 **Partial**:
-An include-only source file that produces no URL of its own, marked by a `_` prefix or by living in `partials/`.
+An include-only source file that produces no URL of its own, marked by a `_` prefix or by living in a Partial folder (`partials/`, or the folders the site names).
 _Avoid_: Fragment, snippet, include
 
 **Static File**:

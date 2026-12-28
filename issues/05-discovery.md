@@ -2,6 +2,8 @@
 
 **Milestone:** M1 · **Depends on:** [#2](02-site-config-and-profiles.md) · **Plan:** §3 Build pipeline step 1, GLOSSARY
 
+**Status:** implemented (2026-12-28) in `asguard_core::discovery`, with `static`, `partials` and `ignore` in `site.toml` and `asguard files`; reference in `docs/content-folder.md`. Decided with Duncan: Partial folders are configurable (`partials = ["includes"]` for the author's site), and the glossary says so. With the settings in `docs/site-toml.md`'s example, `refs/content` gives 139 Pages, 32 Partials and 353 Static Files (344 images, 5 extras including `.htaccess`, the CV PDF, `cv.html` and `enumbers.html`). `stats/` (with the retired `stats.adoc`), `data/`, `vectors/` and `draft-posts/` are ignored, since Pelican never published them. So is `posts/tech/duncanlocknet-icons.gnumeric`.
+
 ## Why
 
 Every later stage needs to know what kind of file it's looking at.

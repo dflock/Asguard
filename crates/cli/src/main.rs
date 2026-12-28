@@ -1,7 +1,7 @@
 //! The `asguard` command.
 
 use std::{
-    io::{self, IsTerminal},
+    io::{self, IsTerminal, Write as _},
     path::PathBuf,
     process::ExitCode,
 };
@@ -9,6 +9,7 @@ use std::{
 use asguard_core::{
     config,
     diagnostics::{Color, Diagnostic, FailureLevel, LogFormat, Reporter, Severity},
+    discovery,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -55,6 +56,63 @@ enum Format {
 enum Command {
     /// Print the site settings with the Profiles applied, as TOML.
     Config,
+    /// List the files in the Content Folder and what each is: `page`,
+    /// `partial`, `site-file` or `static-file`.
+    Files {
+        /// Only list files of these kinds. Repeat the option or separate
+        /// kinds with commas.
+        #[arg(long, value_delimiter = ',', value_name = "KIND")]
+        kind: Vec<String>,
+        /// Also list ignored files and folders, as `ignored`.
+        #[arg(long)]
+        ignored: bool,
+    },
+}
+
+/// `asguard files`.
+fn files(
+    site: &config::SiteConfig,
+    site_dir: &std::path::Path,
+    kinds: &[String],
+    ignored: bool,
+    reporter: &mut Reporter<io::Stderr>,
+) -> Result<(), ExitCode> {
+    let discovery = match discovery::discover(site, site_dir) {
+        Ok(discovery) => discovery,
+        Err(err) => {
+            let _ = reporter.report(&Diagnostic::new(
+                Severity::Error,
+                "content-unreadable",
+                format!("can't read the Content Folder: {err}"),
+            ));
+            return Err(ExitCode::FAILURE);
+        }
+    };
+    for diagnostic in &discovery.diagnostics {
+        let _ = reporter.report(diagnostic);
+    }
+    let known = ["page", "partial", "site-file", "static-file"];
+    if let Some(unknown) = kinds.iter().find(|kind| !known.contains(&kind.as_str())) {
+        let _ = reporter.report(&Diagnostic::new(
+            Severity::Error,
+            "unknown-kind",
+            format!("`--kind {unknown}` isn't one of {}", known.join(", ")),
+        ));
+        return Err(ExitCode::FAILURE);
+    }
+    let mut out = io::stdout().lock();
+    for file in &discovery.files {
+        let kind = file.kind.to_string();
+        if kinds.is_empty() || kinds.contains(&kind) {
+            let _ = writeln!(out, "{kind}\t{}", discovery::slash_path(&file.path));
+        }
+    }
+    if ignored {
+        for path in &discovery.ignored {
+            let _ = writeln!(out, "ignored\t{}", discovery::slash_path(path));
+        }
+    }
+    Ok(())
 }
 
 fn main() -> ExitCode {
@@ -92,6 +150,11 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         },
+        Command::Files { kind, ignored } => {
+            if let Err(code) = files(&site, &cli.site, &kind, ignored, &mut reporter) {
+                return code;
+            }
+        }
     }
 
     if reporter.fails(failure_level) {

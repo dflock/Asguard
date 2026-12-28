@@ -118,7 +118,7 @@ impl Cascade {
             soft: self.soft.clone(),
             locked: vec![(
                 "page-relative-src-path".to_owned(),
-                Attribute::Set(slash_path(relative)),
+                Attribute::Set(crate::discovery::slash_path(relative)),
             )],
         }
     }
@@ -356,15 +356,4 @@ fn at_file(mut diagnostic: Diagnostic, file: &Path) -> Diagnostic {
         column: None,
     });
     diagnostic
-}
-
-/// A relative path with `/` separators, whatever the platform.
-fn slash_path(path: &Path) -> String {
-    path.components()
-        .filter_map(|part| match part {
-            Component::Normal(name) => Some(name.to_string_lossy()),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("/")
 }

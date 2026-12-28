@@ -48,6 +48,10 @@ The default, `--log-format human`, shows each diagnostic with its file, line and
 | `include-unreadable` | An included file couldn't be read |
 | `include-too-large` | An include, or all of a Page's includes, went over a size limit |
 | `parse-error` | Any other parse failure |
+| `content-unreadable` | Part of the Content Folder couldn't be read |
+| `content-symlink` | A symlink in the Content Folder was skipped: it points outside the Site Directory or to a folder |
+| `unused-pattern` | An `ignore`, `static` or `partials` pattern matches nothing |
+| `unknown-kind` | `asguard files --kind` names a kind that doesn't exist |
 | `cli-attribute` | An `-a` value is malformed or names one of Asguard's own attributes |
 | `folder-attribute-markup` | An `_attributes.adoc` value has a `<`, `>` or `&` that Pages will insert as HTML |
 | `reserved-attribute` | `_attributes.adoc` sets one of Asguard's own attributes; the entry is ignored |
