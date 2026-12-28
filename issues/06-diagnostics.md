@@ -2,6 +2,8 @@
 
 **Milestone:** M1 · **Depends on:** [#1](01-workspace.md) · **Plan:** §4 The build as a validator
 
+**Status:** implemented (2026-12-28) in `asguard_core::diagnostics`; reference in `docs/diagnostics.md`. acdc gives the include chain for only some warnings, and never the include lines, so `IncludeTree` finds them from the provider's records (upstream draft 13). Until there's a build command, only `asguard config` reports through it.
+
 ## Why
 
 The build is a validator, so diagnostics are a product feature: file, line and include chain for everything.

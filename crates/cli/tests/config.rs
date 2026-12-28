@@ -57,3 +57,32 @@ fn unknown_profile_fails() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("unknown Profile `nope`"), "{stderr}");
 }
+
+#[test]
+fn config_errors_can_be_json() {
+    let output = asguard(&["config", "--log-format", "json", "--profile", "nope"]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        stderr,
+        concat!(
+            r#"{"severity":"error","code":"unknown-profile","#,
+            r#""message":"unknown Profile `nope`; the site defines `draft`, `publish`","#,
+            r#""file":null,"line":null,"column":null,"advice":null,"included_from":[]}"#,
+            "\n"
+        )
+    );
+}
+
+#[test]
+fn failure_level_values_are_checked() {
+    assert!(
+        asguard(&["config", "--failure-level", "warning"])
+            .status
+            .success()
+    );
+    let output = asguard(&["config", "--failure-level", "fatal"]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("use `error`, `warn` or `none`"), "{stderr}");
+}

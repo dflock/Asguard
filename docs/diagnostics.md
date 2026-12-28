@@ -1,0 +1,51 @@
+# Diagnostics
+
+Asguard reports every problem as a diagnostic on standard error: acdc's warnings and parse errors, include problems, `site.toml` errors and, later, Asguard's own checks. Warnings come from the parse result, not from logs.
+
+## Severity and failure level
+
+Each diagnostic is an `error`, a `warning` or `info`. The failure level decides when the exit status is non-zero:
+
+| Level | Fails on |
+|---|---|
+| `error` (default) | any error |
+| `warn` (or `warning`) | any warning or error |
+| `none` | nothing |
+
+Set it with `failure_level` in `site.toml`, or `--failure-level` on the command line, which wins. Output is written either way. A `site.toml` that can't be used always fails, because nothing can be built without it.
+
+Includes that are missing, refused by the sandbox, or over a size limit are errors. Other acdc warnings keep acdc's severity. `--strict` (#16) will promote recovered content and undefined attributes to errors.
+
+## Human output
+
+The default, `--log-format human`, shows each diagnostic with its file, line and column, a source snippet and any advice. A problem in an included file also shows each include line that led to it, innermost first. Paths inside the Site Directory are relative to it. Colour is used when standard error is a terminal and `NO_COLOR` isn't set.
+
+## JSON output
+
+`--log-format json` writes one JSON object per line, with the same keys every time:
+
+```json
+{"severity":"warning","code":"missing-attribute","message":"skipping reference to missing attribute: nope","file":"content/partials/b.adoc","line":3,"column":5,"advice":null,"included_from":[{"file":"content/page.adoc","line":6,"column":1}]}
+```
+
+| Key | Value |
+|---|---|
+| `severity` | `error`, `warning` or `info` |
+| `code` | A stable kebab-case name for the kind of problem |
+| `message` | What's wrong, without the location |
+| `file`, `line`, `column` | Where, or `null`. Lines and columns start at 1, and columns count characters |
+| `advice` | How to fix it, or `null` |
+| `included_from` | Where `file` was included, innermost first, as `file`, `line` and `column`. Empty for a problem in the Page itself |
+
+## Codes
+
+| Code | Meaning |
+|---|---|
+| `site-config` | `site.toml` can't be read or has a mistake |
+| `unknown-profile` | `--profile` names a Profile that doesn't exist |
+| `include-refused` | The include sandbox refused an include |
+| `include-not-found` | An included file doesn't exist |
+| `include-unreadable` | An included file couldn't be read |
+| `include-too-large` | An include, or all of a Page's includes, went over a size limit |
+| `parse-error` | Any other parse failure |
+| Others | acdc's warning kinds, such as `missing-attribute`, `unresolved-reference` and `section-level-out-of-sequence` |

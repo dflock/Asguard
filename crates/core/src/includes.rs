@@ -24,7 +24,7 @@ use acdc_parser::{
 /// How the provider's error message starts when the sandbox refuses an
 /// include. [`include_problems`] relies on it, because acdc passes on only
 /// the error's kind and message.
-const REFUSED: &str = "refused ";
+pub(crate) const REFUSED: &str = "refused ";
 
 /// What happened to one include.
 #[derive(Clone, Debug, PartialEq, Eq)]

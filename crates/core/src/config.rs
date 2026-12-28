@@ -14,6 +14,8 @@ use std::{
 
 use serde::{Deserialize, Serialize, Serializer};
 use toml::Spanned;
+
+use crate::diagnostics::FailureLevel;
 use url::Url;
 
 /// The file name Asguard reads in the site directory.
@@ -79,6 +81,8 @@ pub struct SiteConfig {
     pub sitemap: bool,
     /// The most bytes of included content one Page can read.
     pub max_total_include_bytes: u64,
+    /// When diagnostics make the build fail. `--failure-level` overrides it.
+    pub failure_level: FailureLevel,
     /// Site attributes from the base `[attributes]` table. Documents can
     /// override them.
     pub attributes: BTreeMap<String, Attribute>,
@@ -185,6 +189,7 @@ struct Layer {
     feeds: Option<Toggle>,
     sitemap: Option<Toggle>,
     includes: Option<Includes>,
+    failure_level: Option<FailureLevel>,
     #[serde(default)]
     attributes: BTreeMap<Spanned<String>, RawAttribute>,
     /// Only allowed in the base layer.
@@ -351,6 +356,7 @@ fn parse_in(
         max_total_include_bytes: resolved
             .max_total_include_bytes
             .unwrap_or(DEFAULT_MAX_TOTAL_INCLUDE_BYTES),
+        failure_level: resolved.failure_level.unwrap_or_default(),
         attributes: resolved.attributes,
         locked_attributes: resolved.locked_attributes,
     })
@@ -366,6 +372,7 @@ struct Resolved {
     feeds: Option<Spanned<bool>>,
     sitemap: Option<Spanned<bool>>,
     max_total_include_bytes: Option<u64>,
+    failure_level: Option<FailureLevel>,
     attributes: BTreeMap<String, Attribute>,
     locked_attributes: BTreeMap<String, Attribute>,
 }
@@ -409,6 +416,9 @@ impl Resolved {
         }
         if let Some(enabled) = layer.sitemap.and_then(|toggle| toggle.enabled) {
             self.sitemap = Some(enabled);
+        }
+        if layer.failure_level.is_some() {
+            self.failure_level = layer.failure_level;
         }
         if let Some(bytes) = layer.includes.and_then(|includes| includes.max_total_bytes) {
             self.max_total_include_bytes = Some(bytes);
