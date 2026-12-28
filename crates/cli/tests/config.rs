@@ -86,3 +86,22 @@ fn failure_level_values_are_checked() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("use `error`, `warn` or `none`"), "{stderr}");
 }
+
+#[test]
+fn cli_attributes_are_locked_or_soft() {
+    let text = stdout(&["config", "-a", "edition=cli", "--attribute", "note=x@"]);
+    assert!(
+        text.contains("[locked_attributes]\nedition = \"cli\""),
+        "{text}"
+    );
+    assert!(text.contains("[soft_attributes]\nnote = \"x\""), "{text}");
+
+    let output = asguard(&["config", "-a", "site-title=x"]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("cli-attribute"), "{stderr}");
+    assert!(
+        stderr.contains("attribute `site-title` is set by Asguard"),
+        "{stderr}"
+    );
+}

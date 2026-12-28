@@ -8,7 +8,7 @@ use std::{
 
 use asguard_core::{
     config,
-    diagnostics::{Color, Diagnostic, FailureLevel, LogFormat, Reporter},
+    diagnostics::{Color, Diagnostic, FailureLevel, LogFormat, Reporter, Severity},
 };
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -24,6 +24,11 @@ struct Cli {
     /// separate names with commas.
     #[arg(long, short, global = true, value_delimiter = ',', value_name = "NAME")]
     profile: Vec<String>,
+
+    /// Set an AsciiDoc attribute that Pages can't override: `name=value`,
+    /// `name`, or `name!` to unset. Repeatable.
+    #[arg(long, short = 'a', global = true, value_name = "NAME[=VALUE]")]
+    attribute: Vec<String>,
 
     /// How to write diagnostics, on standard error.
     #[arg(long, global = true, value_enum, default_value_t = Format::Human)]
@@ -65,7 +70,7 @@ fn main() -> ExitCode {
     };
     let mut reporter = Reporter::new(io::stderr(), format, color, &cli.site);
 
-    let site = match config::load(&cli.site, &cli.profile) {
+    let mut site = match config::load(&cli.site, &cli.profile) {
         Ok(site) => site,
         Err(err) => {
             // No build can run without the settings, whatever the failure level.
@@ -73,6 +78,10 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if let Err(message) = site.lock_cli_attributes(&cli.attribute) {
+        let _ = reporter.report(&Diagnostic::new(Severity::Error, "cli-attribute", message));
+        return ExitCode::FAILURE;
+    }
     let failure_level = cli.failure_level.unwrap_or(site.failure_level);
 
     match cli.command {

@@ -251,13 +251,17 @@ fn file_stem(page: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Point a diagnostic at the `:name:` entry in the Page's source, if it's
-/// there. It may come from an include or a default instead.
-fn located(diagnostic: Diagnostic, page: &Path, source: &str, name: &str) -> Diagnostic {
-    let entry = format!(":{name}:");
+/// Point a diagnostic at the `:name:` (or unset) entry in the file's source,
+/// if it's there. It may come from an include or a default instead.
+pub(crate) fn located(diagnostic: Diagnostic, page: &Path, source: &str, name: &str) -> Diagnostic {
+    let entries = [
+        format!(":{name}:"),
+        format!(":{name}!:"),
+        format!(":!{name}:"),
+    ];
     let line = source
         .lines()
-        .position(|line| line.starts_with(&entry))
+        .position(|line| entries.iter().any(|entry| line.starts_with(entry.as_str())))
         .and_then(|index| u32::try_from(index + 1).ok());
     if let Some(line) = line {
         return diagnostic.at(page, line, 1);

@@ -48,4 +48,12 @@ The default, `--log-format human`, shows each diagnostic with its file, line and
 | `include-unreadable` | An included file couldn't be read |
 | `include-too-large` | An include, or all of a Page's includes, went over a size limit |
 | `parse-error` | Any other parse failure |
+| `cli-attribute` | An `-a` value is malformed or names one of Asguard's own attributes |
+| `folder-attribute-markup` | An `_attributes.adoc` value has a `<`, `>` or `&` that Pages will insert as HTML |
+| `reserved-attribute` | `_attributes.adoc` sets one of Asguard's own attributes; the entry is ignored |
+| `folder-attributes-content` | `_attributes.adoc` holds something other than attribute entries and comments; it's ignored |
+| `folder-attributes-unreadable` | `_attributes.adoc` exists but couldn't be read |
+| `folder-attributes-invalid` | The attributes in effect above an `_attributes.adoc` couldn't be used to parse it |
+| `invalid-date` | A Page's date entry isn't a date Asguard can read |
+| `date-order` | A Page's dates are out of order, such as drafted after it was published |
 | Others | acdc's warning kinds, such as `missing-attribute`, `unresolved-reference` and `section-level-out-of-sequence` |

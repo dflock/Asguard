@@ -94,11 +94,43 @@ pub struct SiteConfig {
     /// Site attributes from the base `[attributes]` table. Documents can
     /// override them.
     pub attributes: BTreeMap<String, Attribute>,
-    /// Attributes from the applied Profiles. Documents can't override them.
+    /// Attributes from the applied Profiles, then CLI `-a`. Documents can't
+    /// override them.
     pub locked_attributes: BTreeMap<String, Attribute>,
+    /// Soft-set CLI attributes (`-a name=value@`). They win over the folder
+    /// layers, and documents can override them.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub soft_attributes: BTreeMap<String, Attribute>,
 }
 
 impl SiteConfig {
+    /// Add attributes given on the command line with `-a`, as in
+    /// Asciidoctor: `name=value`, `name` (set, empty), or `name!` or `!name`
+    /// (unset). They're locked, after the Profiles' attributes, so they win
+    /// over them. A trailing `@` (`name=value@`, `name@`) makes a soft set,
+    /// which documents can override.
+    ///
+    /// # Errors
+    ///
+    /// Returns what's wrong with the first bad one.
+    pub fn lock_cli_attributes<S: AsRef<str>>(&mut self, specs: &[S]) -> Result<(), String> {
+        for spec in specs {
+            let spec = spec.as_ref();
+            let (soft, (name, value)) = match spec.strip_suffix('@') {
+                Some(rest) => (true, cli_attribute(rest, spec)?),
+                None => (false, cli_attribute(spec, spec)?),
+            };
+            let (into, other) = if soft {
+                (&mut self.soft_attributes, &mut self.locked_attributes)
+            } else {
+                (&mut self.locked_attributes, &mut self.soft_attributes)
+            };
+            other.retain(|existing, _| !existing.eq_ignore_ascii_case(&name));
+            into.insert(name, value);
+        }
+        Ok(())
+    }
+
     /// The site time zone. `timezone` was checked when the file was loaded.
     #[must_use]
     pub fn time_zone(&self) -> jiff::tz::TimeZone {
@@ -380,6 +412,7 @@ fn parse_in(
         failure_level: resolved.failure_level.unwrap_or_default(),
         attributes: resolved.attributes,
         locked_attributes: resolved.locked_attributes,
+        soft_attributes: BTreeMap::new(),
     })
 }
 
@@ -487,6 +520,25 @@ fn reserved_attribute(
         }
     }
     Ok(())
+}
+
+/// One `-a` value, without its `@`; `spec` is the whole value, for errors.
+fn cli_attribute(text: &str, spec: &str) -> Result<(String, Attribute), String> {
+    let (name, value) = match text.split_once('=') {
+        Some((name, value)) => (name, Attribute::Set(value.to_owned())),
+        None => match text.strip_suffix('!').or_else(|| text.strip_prefix('!')) {
+            Some(name) => (name, Attribute::Unset),
+            None => (text, Attribute::Set(String::new())),
+        },
+    };
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(format!("`-a {spec}`: the attribute has no name"));
+    }
+    if RESERVED_ATTRIBUTES.contains(&name.to_lowercase().as_str()) {
+        return Err(format!("`-a {spec}`: attribute `{name}` is set by Asguard"));
+    }
+    Ok((name.to_owned(), value))
 }
 
 /// The `timezone` setting, checked against the time zone database.

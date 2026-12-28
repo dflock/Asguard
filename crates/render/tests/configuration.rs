@@ -7,7 +7,10 @@ use std::{
 };
 
 use acdc_parser::{IncludeLoader, ParseResult, parse, parse_file};
-use asguard_core::config::{self, SiteConfig};
+use asguard_core::{
+    cascade::PageAttributes,
+    config::{self, SiteConfig},
+};
 use asguard_render::Processor;
 
 const SITE: &str = r#"
@@ -32,7 +35,7 @@ fn processor(profiles: &[&str]) -> Processor {
 
 fn parse_page(processor: &Processor, source: &str) -> ParseResult {
     let options = processor
-        .page_options(IncludeLoader::Disabled)
+        .page_options(&PageAttributes::default(), IncludeLoader::Disabled)
         .expect("options");
     parse(source, &options).expect("parse")
 }
@@ -63,7 +66,9 @@ fn output_has_no_build_machine_paths() {
     )
     .unwrap();
     let processor = processor(&[]);
-    let options = processor.page_options(IncludeLoader::Disabled).unwrap();
+    let options = processor
+        .page_options(&PageAttributes::default(), IncludeLoader::Disabled)
+        .unwrap();
     let parsed = parse_file(&page, &options).expect("parse");
     let html = processor.render(&parsed).unwrap().html;
 

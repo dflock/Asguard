@@ -79,7 +79,7 @@ fn default_attributes(site: &SiteConfig) -> Vec<(String, AttributeValue<'static>
     attributes
 }
 
-fn value_of(attribute: &Attribute) -> AttributeValue<'static> {
+pub(crate) fn value_of(attribute: &Attribute) -> AttributeValue<'static> {
     match attribute {
         Attribute::Set(value) => value.clone().into(),
         Attribute::Unset => AttributeValue::Bool(false),

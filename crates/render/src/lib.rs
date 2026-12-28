@@ -6,7 +6,7 @@ use acdc_converters_core::{
 };
 use acdc_converters_html::{Converter, RenderOptions};
 use acdc_parser::{IncludeLoader, Options, ParseResult, SafeMode};
-use asguard_core::{config::SiteConfig, parse::parser_options};
+use asguard_core::{cascade::PageAttributes, config::SiteConfig, parse::parser_options};
 
 /// Errors from building a converter or rendering a page.
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -45,18 +45,21 @@ impl Processor {
         Ok(Self { converter })
     }
 
-    /// Parser options for one Page, with its own include loader (the site
+    /// Parser options for one Page: its folder defaults and `page-*`
+    /// attributes from the cascade (#8), and its own include loader (the site
     /// include provider, #4), so each Page records its own includes.
     ///
     /// # Errors
     ///
     /// Returns acdc's error when the options can't be rebuilt.
-    pub fn page_options(&self, include_loader: IncludeLoader) -> Result<Options, Error> {
-        Ok(self
-            .converter
-            .parser_options()
-            .clone()
-            .into_builder()
+    pub fn page_options(
+        &self,
+        attributes: &PageAttributes,
+        include_loader: IncludeLoader,
+    ) -> Result<Options, Error> {
+        let options = self.converter.parser_options().clone().into_builder();
+        Ok(attributes
+            .apply(options)
             .with_include_loader(include_loader)
             .build()?)
     }

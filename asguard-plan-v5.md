@@ -267,7 +267,7 @@ A Page's title is plain text: `InlineTextTransform` with `rendered()` and `decod
 
 ### Layered attributes — *acdc*
 
-Site config, then language defaults, then per-directory `_attributes.adoc`, then the document header, then CLI `-a`. The first three go in `with_defaults` and the CLI in `with_attributes`. Per-directory files are parsed once per folder and their header attributes lifted into the defaults. Attribute references give site-wide variables with no shortcode syntax, and a `url-*` convention keeps external URLs in one place.
+Site config, then language defaults, then per-directory `_attributes.adoc`, then soft-set CLI `-a name=value@`, then the document header, then CLI `-a`. The first four go in `with_defaults` and the CLI in `with_attributes`. Per-directory files are parsed once per folder, with the layers above in effect, and all their attribute entries lifted into the defaults. Attribute references give site-wide variables with no shortcode syntax, and a `url-*` convention keeps external URLs in one place.
 
 ### Includes and the site include provider — *acdc + SSG*
 
