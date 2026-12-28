@@ -210,3 +210,34 @@ fn invalid_toml_is_located() {
     let err = message("title = \n", &[]);
     assert!(err.starts_with("site.toml:1:"), "{err}");
 }
+
+#[test]
+fn reserved_attributes_are_errors() {
+    let err = message("title = \"S\"\n[attributes]\nSite-Title = \"x\"\n", &[]);
+    assert_eq!(
+        err,
+        "site.toml:3:1: attribute `Site-Title` is set by Asguard and can't be set in `site.toml`"
+    );
+    let err = message(
+        "title = \"S\"\n[profiles.p]\nattributes.allow-uri-read = true\n",
+        &[],
+    );
+    assert!(
+        err.starts_with("site.toml:3:12: attribute `allow-uri-read`"),
+        "{err}"
+    );
+}
+
+#[test]
+fn include_budget() {
+    assert_eq!(
+        config("title = \"S\"\n", &[])
+            .unwrap()
+            .max_total_include_bytes,
+        64 * 1024 * 1024
+    );
+    let site = config("title = \"S\"\n[includes]\nmax_total_bytes = 1000\n", &[]).unwrap();
+    assert_eq!(site.max_total_include_bytes, 1000);
+    let err = message("title = \"S\"\n[includes]\nmax_total_bytes = -1\n", &[]);
+    assert!(err.starts_with("site.toml:3:19:"), "{err}");
+}

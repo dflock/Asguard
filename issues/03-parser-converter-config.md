@@ -2,6 +2,8 @@
 
 **Milestone:** M1 · **Depends on:** [#1](01-workspace.md), [#2](02-site-config-and-profiles.md) · **Plan:** §3 Parser and converter configuration
 
+**Status:** implemented (2026-12-27). `asguard_core::parse::parser_options` and `asguard_render::Processor`; tests in `crates/render/tests/configuration.rs`. acdc reads `SOURCE_DATE_EPOCH` itself. Left for later: the include provider (#4; `Processor::page_options` takes the loader), rayon threads (with the pipeline), CLI `-a` (#8), `docinfo` and `highlight-style` defaults (#9 and the theme), `skip-front-matter` (#11, if needed).
+
 ## Why
 
 acdc's library defaults (`Secure`) are wrong for an SSG, so every setting is explicit and documents can't override the locked ones.

@@ -23,6 +23,35 @@ pub const FILE_NAME: &str = "site.toml";
 /// Drafts and sets the `draft` attribute. A `[profiles.draft]` table adds to it.
 pub const DRAFT_PROFILE: &str = "draft";
 
+/// The default for `includes.max_total_bytes`: 64 MiB, acdc's own default.
+pub const DEFAULT_MAX_TOTAL_INCLUDE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Attributes Asguard sets itself, which `site.toml` can't set. Names are
+/// compared ignoring case, as acdc does.
+pub const RESERVED_ATTRIBUTES: &[&str] = &[
+    // Set by Asguard in every parse (plan v5 §3).
+    "env",
+    "env-site",
+    "site-gen",
+    "site-gen-asguard",
+    "site-title",
+    "site-url",
+    "experimental",
+    "data-uri",
+    "docinfodir",
+    // Built-in page attributes (#8).
+    "page-relative-src-path",
+    "page-url",
+    "page-edit-url",
+    "page-origin-url",
+    "page-origin-refname",
+    // Settings acdc only takes from the application, which a site would
+    // otherwise get through `[attributes]`. Remote includes and front matter
+    // need their own settings first.
+    "allow-uri-read",
+    "skip-front-matter",
+];
+
 /// A site's settings after the requested Profiles are applied.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SiteConfig {
@@ -42,6 +71,8 @@ pub struct SiteConfig {
     pub feeds: bool,
     /// Whether the sitemap is written.
     pub sitemap: bool,
+    /// The most bytes of included content one Page can read.
+    pub max_total_include_bytes: u64,
     /// Site attributes from the base `[attributes]` table. Documents can
     /// override them.
     pub attributes: BTreeMap<String, Attribute>,
@@ -146,8 +177,9 @@ struct Layer {
     publish_drafts: Option<bool>,
     feeds: Option<Toggle>,
     sitemap: Option<Toggle>,
+    includes: Option<Includes>,
     #[serde(default)]
-    attributes: BTreeMap<String, RawAttribute>,
+    attributes: BTreeMap<Spanned<String>, RawAttribute>,
     /// Only allowed in the base layer.
     profiles: Option<Spanned<BTreeMap<Spanned<String>, Layer>>>,
 }
@@ -156,6 +188,12 @@ struct Layer {
 #[serde(deny_unknown_fields)]
 struct Toggle {
     enabled: Option<Spanned<bool>>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Includes {
+    max_total_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -214,6 +252,8 @@ pub fn parse(source: &str, path: &Path, profiles: &[String]) -> Result<SiteConfi
     let mut base: Layer =
         toml::from_str(source).map_err(|err| error(err.span(), err.message().to_owned()))?;
 
+    reserved_attribute(&base.attributes).map_err(|(s, m)| error(Some(s), m))?;
+
     let mut defined = BTreeMap::new();
     if let Some(table) = base.profiles.take() {
         for (name, layer) in table.into_inner() {
@@ -235,6 +275,7 @@ pub fn parse(source: &str, path: &Path, profiles: &[String]) -> Result<SiteConfi
                     ),
                 ));
             }
+            reserved_attribute(&layer.attributes).map_err(|(s, m)| error(Some(s), m))?;
             defined.insert(name.into_inner(), layer);
         }
     }
@@ -286,6 +327,9 @@ pub fn parse(source: &str, path: &Path, profiles: &[String]) -> Result<SiteConfi
         publish_drafts: resolved.publish_drafts,
         feeds,
         sitemap,
+        max_total_include_bytes: resolved
+            .max_total_include_bytes
+            .unwrap_or(DEFAULT_MAX_TOTAL_INCLUDE_BYTES),
         attributes: resolved.attributes,
         locked_attributes: resolved.locked_attributes,
     })
@@ -299,6 +343,7 @@ struct Resolved {
     publish_drafts: bool,
     feeds: Option<Spanned<bool>>,
     sitemap: Option<Spanned<bool>>,
+    max_total_include_bytes: Option<u64>,
     attributes: BTreeMap<String, Attribute>,
     locked_attributes: BTreeMap<String, Attribute>,
 }
@@ -307,15 +352,21 @@ impl Resolved {
     fn apply_base(&mut self, mut layer: Layer) {
         let attributes = std::mem::take(&mut layer.attributes);
         self.apply_settings(layer);
-        self.attributes
-            .extend(attributes.into_iter().map(|(k, v)| (k, v.into())));
+        self.attributes.extend(
+            attributes
+                .into_iter()
+                .map(|(k, v)| (k.into_inner(), v.into())),
+        );
     }
 
     fn apply_profile(&mut self, mut layer: Layer) {
         let attributes = std::mem::take(&mut layer.attributes);
         self.apply_settings(layer);
-        self.locked_attributes
-            .extend(attributes.into_iter().map(|(k, v)| (k, v.into())));
+        self.locked_attributes.extend(
+            attributes
+                .into_iter()
+                .map(|(k, v)| (k.into_inner(), v.into())),
+        );
     }
 
     fn apply_settings(&mut self, layer: Layer) {
@@ -334,6 +385,9 @@ impl Resolved {
         if let Some(enabled) = layer.sitemap.and_then(|toggle| toggle.enabled) {
             self.sitemap = Some(enabled);
         }
+        if let Some(bytes) = layer.includes.and_then(|includes| includes.max_total_bytes) {
+            self.max_total_include_bytes = Some(bytes);
+        }
     }
 }
 
@@ -351,6 +405,24 @@ fn needs_url(
         )),
         Some(enabled) => Ok(enabled.into_inner()),
     }
+}
+
+fn reserved_attribute(
+    attributes: &BTreeMap<Spanned<String>, RawAttribute>,
+) -> Result<(), (Range<usize>, String)> {
+    for name in attributes.keys() {
+        let lower = name.get_ref().to_lowercase();
+        if RESERVED_ATTRIBUTES.contains(&lower.as_str()) {
+            return Err((
+                name.span(),
+                format!(
+                    "attribute `{}` is set by Asguard and can't be set in `site.toml`",
+                    name.get_ref()
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn site_url(value: &str) -> Result<Url, String> {

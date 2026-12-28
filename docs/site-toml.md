@@ -11,10 +11,20 @@ A site has one `site.toml`, in the site directory (`--site <DIR>`, default the c
 | `publish_drafts` | boolean | `false` | Publish Drafts. The `draft` Profile sets it. |
 | `feeds.enabled` | boolean | on when `url` is set | Write Feeds. `true` without `url` is an error. |
 | `sitemap.enabled` | boolean | on when `url` is set | Write the sitemap. `true` without `url` is an error. |
+| `includes.max_total_bytes` | integer | 67108864 (64 MiB) | The most bytes of included content one Page can read. A document can't raise it. |
 | `attributes` | table | empty | AsciiDoc attributes for every Page. A document can override them. |
 | `profiles.<name>` | table | none | A Profile (below). |
 
 Attribute values are strings. `true` sets an attribute with an empty value, `false` unsets it, and numbers are written as text.
+
+Asguard sets some attributes itself, and documents can't change them:
+
+- `env=site`, `env-site`, `site-gen=asguard`, `site-gen-asguard` and `experimental` are set.
+- `site-title` and `site-url` come from `title` and `url`. Without `url`, `site-url` is unset.
+- `data-uri` is unset, because acdc reads its images without the include sandbox.
+- `docinfodir` is `docinfo`, in the site directory.
+
+These names can't be set in `site.toml`, nor can the built-in page attributes (`page-url` and others), `allow-uri-read` or `skip-front-matter`. Asguard also sets these defaults, which a site or document can change: `attribute-missing=warn` and, with highlighting, `source-highlighter=giallo` and `highlight-css=class`.
 
 ## Profiles
 
