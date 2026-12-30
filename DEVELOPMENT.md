@@ -19,7 +19,7 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo fmt --all --check
 ```
 
-Rust 1.98 or later. That's set by acdc's converter crates, not by Asguard; `acdc-parser` alone needs only 1.88.
+Rust 1.99 or later. That's set by acdc's converter crates, which declare it (nlopes/acdc#720), not by Asguard; `acdc-parser` alone needs only 1.88.
 
 The `highlighting` feature (on by default) adds giallo, which uses the C zstd library. `cargo build --no-default-features` builds with no C code.
 

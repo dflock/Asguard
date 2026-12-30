@@ -42,7 +42,7 @@ fn folder_entries_render_like_header_entries() {
         &format!("= T\n{ENTRIES}\n{BODY}"),
         &PageAttributes::default(),
     );
-    assert!(cascade.take_diagnostics().is_empty());
+    assert_eq!(cascade.take_diagnostics(), []);
     assert_eq!(from_folder, from_header);
     assert!(
         from_folder.contains("<b>raw</b> <a href=\"https://example.test/?a=1&amp;b=2\">link</a>"),

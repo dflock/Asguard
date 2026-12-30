@@ -2,7 +2,7 @@
 
 v5 records the decisions from the design review of 2026-12-18. v1 is now defined as the replacement for Pelican on the author's own site (section 0), and the roadmap is a series of milestones toward that cutover (section 7). The plan uses the vocabulary in `GLOSSARY.md` (Page, Partial, Static File, Site File, Document, Alias, Redirect Rule, Draft, Unlisted, Collection, Taxonomy, Category, Tag, Listing, Feed, Series, Related Pages, Layout, Theme, Asset, Profile, Site Model, Output Folder, Word Count, Indexing, Term Index). Decisions that are hard to reverse are in `docs/adr/`.
 
-Checked against acdc `main` at `bccfd58ff` (2026-12-24). That includes the extension API from the #504 split (#551, #553, #554, #565, #566), the parser memory work from #617, the conversion-time xref resolver (#649), and fixes for five of the six issues Asguard filed (#621–#623, #627, #629). Phase 0 is done: see `spike/RESULTS.md`. Upstream issue drafts are in `upstream-issues/`; the #504 feedback and its status are in `02-pr504-extensions-feedback.md`. File and line references are to the acdc repository.
+Checked against acdc `main` at `bccfd58ff` (2026-12-24). That includes the extension API from the #504 split (#551, #553, #554, #565, #566), the parser memory work from #617, the conversion-time xref resolver (#649), and fixes for five of the six issues Asguard filed (#621–#623, #627, #629). The pin is now `a380ab974` (2026-12-29), which changes only Rust versions and dependencies. Phase 0 is done: see `spike/RESULTS.md`. Upstream issue drafts are in `upstream-issues/`; the #504 feedback and its status are in `02-pr504-extensions-feedback.md`. File and line references are to the acdc repository.
 
 ## Guiding idea
 
@@ -112,7 +112,7 @@ Nothing more. The conversion-time xref resolver (#649) maps the migrated `{filen
 
 [acdc](https://github.com/nlopes/acdc) is a Rust AsciiDoc parser and converter. The crates Asguard uses:
 
-- **`acdc-parser`** 0.11.0 on crates.io, plus unreleased changes on `main` that are due as 0.12.0 (minimum Rust 1.88; the converters need 1.98). It turns source into an AST read through typed handles (`DocumentRef`, `*Ref`, matched with `BlockKind` and `InlineKind`), with a preprocessor for includes, conditionals and attributes.
+- **`acdc-parser`** 0.11.0 on crates.io, plus unreleased changes on `main` that are due as 0.12.0 (minimum Rust 1.88; the converters declare 1.99). It turns source into an AST read through typed handles (`DocumentRef`, `*Ref`, matched with `BlockKind` and `InlineKind`), with a preprocessor for includes, conditionals and attributes.
 - **`acdc-converters-core`** 0.3.0: shared visitor traits, TOC, xref display, `TraversalContext` (attribute state at each body position), `InlineTextTransform` (plain text from inline content), block renderers and docinfo hooks (`render`, `docinfo`), and subtree selection (`subtree`).
 - **`acdc-converters-html`** 0.3.0: an HTML5 converter checked against Asciidoctor, with `Standard` and `Semantic` variants.
 
@@ -563,7 +563,7 @@ All interim code lives in one `postprocess` module, removed piece by piece as up
 ## 6. Packaging and developer experience
 
 - **Targets:** `x86_64-unknown-linux-musl` for now; `aarch64-unknown-linux-musl` later. Upstream release binaries are glibc 2.28+. Checks run locally, and the GitHub workflows only by hand.
-- **Rust:** 1.98 minimum. `acdc-parser` declares 1.88, but the converter crates declare nothing and use APIs stabilised up to 1.98 (`Vec::push_mut`, `map_or_default`); checked 2026-12-22 at `7ecac0fee` and 2026-12-27 at `bccfd58ff`. CI checks 1.98.
+- **Rust:** 1.99 minimum. `acdc-parser` declares 1.88; the converter crates declare 1.99 since nlopes/acdc#720 (which closed our #714). Before that they declared nothing and needed 1.98. CI checks 1.99.
 - **One C dependency, with highlighting.** acdc's parser is pure Rust, but acdc turns on giallo's `dump` feature, which decompresses the bundled grammars with the C zstd library (`zstd-sys`). The musl builds therefore need a musl C compiler (`musl-tools`); `--no-default-features` builds with no C. Remote includes go through the provider with the SSG's rustls HTTP client, rather than acdc's `network` feature.
 - **Features:** remote includes and diagram rendering behind Cargo features; forward `highlighting`.
 - **Dependencies:** all acdc crates from one pinned git revision. Parser 0.12.0 will put the typed read API on crates.io, but the converters are unpublished and must use the same parser, so the pin stays until they are published (P4). CI also builds against acdc `main`.

@@ -7,7 +7,7 @@ exclude = ["spike", "refs"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.98"
+rust-version = "1.99"
 license = "MIT OR Apache-2.0"
 publish = false
 repository = "https://github.com/dflock/Asguard"
@@ -15,9 +15,9 @@ repository = "https://github.com/dflock/Asguard"
 # Every acdc crate comes from this one revision. To build against a local
 # checkout in refs/acdc instead, pass `--config .cargo/acdc-local.toml` (see DEVELOPMENT.md).
 [workspace.dependencies]
-acdc-parser = { git = "https://github.com/nlopes/acdc", rev = "bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6" }
-acdc-converters-core = { git = "https://github.com/nlopes/acdc", rev = "bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6" }
-acdc-converters-html = { git = "https://github.com/nlopes/acdc", rev = "bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6" }
+acdc-parser = { git = "https://github.com/nlopes/acdc", rev = "a380ab974e12429ae9f4646757990556de98eb5f" }
+acdc-converters-core = { git = "https://github.com/nlopes/acdc", rev = "a380ab974e12429ae9f4646757990556de98eb5f" }
+acdc-converters-html = { git = "https://github.com/nlopes/acdc", rev = "a380ab974e12429ae9f4646757990556de98eb5f" }
 
 clap = { version = "4.6", features = ["derive"] }
 globset = "0.4.22"

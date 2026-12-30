@@ -180,7 +180,7 @@ fn folder_problems_are_reported_once() {
         ],
         "{diagnostics:#?}"
     );
-    assert!(cascade.take_diagnostics().is_empty());
+    assert_eq!(cascade.take_diagnostics(), []);
 }
 
 #[test]

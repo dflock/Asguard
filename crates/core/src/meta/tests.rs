@@ -131,7 +131,7 @@ fn revision_line_gives_revdate_and_revnumber() {
 #[test]
 fn defaults_without_metadata() {
     let (meta, diagnostics) = meta("Just a paragraph.\n");
-    assert!(diagnostics.is_empty());
+    assert_eq!(diagnostics, []);
     assert_eq!(meta.title, None);
     assert_eq!(meta.slug, "my-post");
     assert!(meta.tags.is_empty() && meta.pubdate.is_none());

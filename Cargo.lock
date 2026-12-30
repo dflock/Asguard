@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "acdc-converters-core"
 version = "0.3.0"
-source = "git+https://github.com/nlopes/acdc?rev=bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6#bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6"
+source = "git+https://github.com/nlopes/acdc?rev=a380ab974e12429ae9f4646757990556de98eb5f#a380ab974e12429ae9f4646757990556de98eb5f"
 dependencies = [
  "acdc-parser",
  "giallo",
@@ -21,7 +21,7 @@ dependencies = [
 [[package]]
 name = "acdc-converters-html"
 version = "0.3.0"
-source = "git+https://github.com/nlopes/acdc?rev=bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6#bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6"
+source = "git+https://github.com/nlopes/acdc?rev=a380ab974e12429ae9f4646757990556de98eb5f#a380ab974e12429ae9f4646757990556de98eb5f"
 dependencies = [
  "acdc-converters-core",
  "acdc-parser",
@@ -42,7 +42,7 @@ dependencies = [
 [[package]]
 name = "acdc-parser"
 version = "0.11.0"
-source = "git+https://github.com/nlopes/acdc?rev=bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6#bccfd58ff3e63e8d2c79e00fabcb933668c2a6b6"
+source = "git+https://github.com/nlopes/acdc?rev=a380ab974e12429ae9f4646757990556de98eb5f#a380ab974e12429ae9f4646757990556de98eb5f"
 dependencies = [
  "bitflags",
  "bumpalo",
@@ -1212,9 +1212,9 @@ dependencies = [
 
 [[package]]
 name = "quick-xml"
-version = "0.42.0"
+version = "0.43.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
+checksum = "d2163a4eb88ec81db00536d33b0a98bc395555c95c6df9da1e5e12b9733b40d7"
 dependencies = [
  "memchr",
 ]

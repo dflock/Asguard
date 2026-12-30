@@ -164,7 +164,7 @@ fn nested_includes_resolve_from_the_including_file() {
     fs::write(site.join("partials/deeper/b.adoc"), "B.\n").unwrap();
 
     let (includes, parsed) = parse_page(&site, &site.join("page.adoc"));
-    assert!(include_problems(&parsed.unwrap()).is_empty());
+    assert_eq!(include_problems(&parsed.unwrap()), []);
     assert_eq!(
         outcomes(&includes),
         [
@@ -202,7 +202,7 @@ fn symlinks_inside_the_site_are_allowed() {
     fs::write(site.join("page.adoc"), "= P\n\ninclude::link.adoc[]\n").unwrap();
 
     let (includes, parsed) = parse_page(&site, &site.join("page.adoc"));
-    assert!(include_problems(&parsed.unwrap()).is_empty());
+    assert_eq!(include_problems(&parsed.unwrap()), []);
     let record = &includes.records()[0];
     assert_eq!(record.outcome, Outcome::Loaded);
     assert_eq!(

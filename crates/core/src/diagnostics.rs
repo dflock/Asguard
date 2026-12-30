@@ -334,9 +334,7 @@ impl IncludeTree {
     #[must_use]
     pub fn page_only(page: &Path) -> Self {
         let page = normalize(page);
-        let files = fs::read_to_string(&page)
-            .map(|text| vec![(page.clone(), text)])
-            .unwrap_or_default();
+        let files = fs::read_to_string(&page).map_or_default(|text| vec![(page.clone(), text)]);
         Self { page, files }
     }
 
@@ -424,7 +422,7 @@ fn include_sites(page: &Path, chain: &[String]) -> Vec<Place> {
             line: found.map(|(line, _)| line),
             column: found.map(|(_, column)| column),
         });
-        let dir = including.parent().map(Path::to_owned).unwrap_or_default();
+        let dir = including.parent().map_or_default(Path::to_owned);
         including = normalize(&dir.join(target));
     }
     sites.reverse();

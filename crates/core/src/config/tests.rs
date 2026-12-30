@@ -45,7 +45,7 @@ fn base_settings_without_profiles() {
     assert!(!site.feeds);
     assert!(!site.sitemap);
     assert!(!site.publish_drafts);
-    assert!(site.profiles.is_empty());
+    assert_eq!(site.profiles, [] as [String; 0]);
     assert_eq!(site.attributes["author"], set("Duncan Lock"));
     assert!(site.locked_attributes.is_empty());
 }

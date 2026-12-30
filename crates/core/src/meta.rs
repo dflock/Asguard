@@ -189,19 +189,16 @@ fn date_order(
 
 /// The header's authors, or else the site's `author`.
 fn authors(doc: DocumentRef<'_>, site: &SiteConfig) -> Vec<Author> {
-    let mut authors: Vec<Author> = doc
-        .header()
-        .map(|header| {
-            header
-                .authors()
-                .map(|author| Author {
-                    name: author_name(author),
-                    email: author.email().map(str::to_owned),
-                })
-                .filter(|author| !author.name.is_empty())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut authors: Vec<Author> = doc.header().map_or_default(|header| {
+        header
+            .authors()
+            .map(|author| Author {
+                name: author_name(author),
+                email: author.email().map(str::to_owned),
+            })
+            .filter(|author| !author.name.is_empty())
+            .collect()
+    });
     if authors.is_empty()
         && let Some(name) = &site.author
     {
@@ -260,8 +257,7 @@ fn list(value: Option<&str>) -> Vec<String> {
 
 fn file_stem(page: &Path) -> String {
     page.file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .unwrap_or_default()
+        .map_or_default(|stem| stem.to_string_lossy().into_owned())
 }
 
 /// Point a diagnostic at the `:name:` (or unset) entry in the file's source,
