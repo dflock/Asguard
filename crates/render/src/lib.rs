@@ -1,12 +1,19 @@
 //! Asguard's rendering: acdc block renderers, MiniJinja templates and
 //! layouts. See `asguard-plan-v5.md` §3 and §5.
 
+use acdc_converters_core::document_attribute_text;
 use acdc_converters_core::{
     Converter as _, Diagnostics, Options as ConverterOptions, Warning, WarningSource,
 };
 use acdc_converters_html::{Converter, RenderOptions};
-use acdc_parser::{IncludeLoader, Options, ParseResult, SafeMode};
+use acdc_parser::{AttributeValue, IncludeLoader, Options, ParseResult, SafeMode};
 use asguard_core::{cascade::PageAttributes, config::SiteConfig, parse::parser_options};
+
+pub mod build;
+pub mod layouts;
+
+/// The file the highlight CSS is written to, at the top of the Output Folder.
+pub const HIGHLIGHT_CSS: &str = "acdc-highlight.css";
 
 /// Errors from building a converter or rendering a page.
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -88,6 +95,81 @@ impl Processor {
             html: String::from_utf8(html)?,
             warnings,
         })
+    }
+}
+
+/// The site's CSS for highlighted source blocks, when `highlight-css` is
+/// `class`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HighlightCss {
+    /// The stylesheet.
+    pub css: String,
+    /// The `highlight-style` it was made for, when set. The class names
+    /// differ between styles, so a Page with another style gets wrong colours.
+    pub style: Option<String>,
+}
+
+impl Processor {
+    /// The stylesheet for class-based highlighting, from the site's
+    /// attributes (`site.toml` and the Profiles), or `None` when there's no
+    /// highlighting or `highlight-css` isn't `class`.
+    ///
+    /// acdc doesn't offer the CSS on its own, so this converts an empty
+    /// standalone document without the default stylesheet and takes the one
+    /// `<style>` block from its head.
+    ///
+    /// # Errors
+    ///
+    /// Returns acdc's error when the document can't be parsed or converted.
+    pub fn highlight_css(&self) -> Result<Option<HighlightCss>, Error> {
+        let builder = self
+            .converter
+            .parser_options()
+            .clone()
+            .into_builder()
+            .with_attribute("stylesheet", AttributeValue::Bool(false))
+            .with_attribute("webfonts", AttributeValue::Bool(false));
+        let options = builder.clone().build()?;
+        let parsed = acdc_parser::parse("= Highlight\n", &options)?;
+        let attributes = parsed.document().attributes();
+        let text = |name| document_attribute_text(attributes.get(name)).map(str::trim);
+        if !cfg!(feature = "highlighting")
+            || text("source-highlighter").is_none_or(|value| value.is_empty() || value == "none")
+            || text("highlight-css") != Some("class")
+        {
+            return Ok(None);
+        }
+        let style = text("highlight-style")
+            .filter(|style| !style.is_empty())
+            .map(str::to_owned);
+        let standalone = Converter::new(
+            ConverterOptions::builder()
+                .safe_mode(SafeMode::Unsafe)
+                .embedded(false)
+                .build(),
+            builder,
+        )?;
+        let source = WarningSource::new("html");
+        let mut warnings = Vec::new();
+        let mut html = Vec::new();
+        standalone.convert_to_writer(
+            parsed.document(),
+            &mut html,
+            &RenderOptions::default(),
+            &mut Diagnostics::new(&source, &mut warnings),
+        )?;
+        let html = String::from_utf8(html)?;
+        let mut blocks = html.split("<style>\n").skip(1);
+        let (Some(block), None) = (blocks.next(), blocks.next()) else {
+            return Err("acdc's standalone HTML didn't have exactly one <style> block".into());
+        };
+        let Some((css, _)) = block.split_once("</style>") else {
+            return Err("acdc's <style> block wasn't closed".into());
+        };
+        Ok(Some(HighlightCss {
+            css: css.to_owned(),
+            style,
+        }))
     }
 }
 

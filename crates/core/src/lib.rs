@@ -7,6 +7,7 @@ pub mod cascade;
 pub mod config;
 pub mod diagnostics;
 pub mod discovery;
+pub mod docinfo;
 pub mod includes;
 pub mod meta;
 pub mod parse;

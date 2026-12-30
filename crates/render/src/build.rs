@@ -1,0 +1,570 @@
+//! `asguard build`: render every Page into its layout and copy the Static
+//! Files (plan v5 §3 "Build pipeline", issue #9).
+//!
+//! Until URLs are computed (#13), each file keeps its Content Folder path in
+//! the Output Folder, and a Page's `.adoc` or `.asciidoc` becomes `.html`.
+//! Nothing in the Output Folder is deleted. Pages render in parallel; the
+//! diagnostics come back in path order, whatever the thread timing.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use acdc_converters_core::document_attribute_text;
+use asguard_core::{
+    cascade::Cascade,
+    config::SiteConfig,
+    diagnostics::{self as found, Diagnostic, IncludeTree, Place, Severity},
+    discovery::{self, Discovery, Kind, slash_path},
+    docinfo::{Docinfo, docinfo},
+    includes::SiteIncludes,
+    meta::{PageMeta, locate_entry, page_meta},
+};
+use minijinja::{Value, context, value::Serde};
+use rayon::prelude::*;
+use serde::Serialize;
+
+use crate::{
+    HIGHLIGHT_CSS, HighlightCss, Processor,
+    layouts::{DEFAULT_LAYOUT, Layouts},
+};
+
+/// What a build did.
+#[derive(Debug, Default)]
+pub struct Report {
+    /// Every problem, in a stable order: discovery, `_attributes.adoc`
+    /// files, then each file in path order.
+    pub diagnostics: Vec<Diagnostic>,
+    /// Pages written.
+    pub pages: usize,
+    /// Static Files copied.
+    pub copied: usize,
+    /// Static Files already up to date.
+    pub unchanged: usize,
+}
+
+/// What templates see as `site`.
+#[derive(Serialize)]
+struct SiteView<'a> {
+    title: &'a str,
+    url: Option<&'a str>,
+    /// The highlight stylesheet's URL, when there is one.
+    highlight_css: Option<String>,
+}
+
+/// What templates see as `page`: the header metadata and where the Page is.
+#[derive(Serialize)]
+struct PageView<'a> {
+    #[serde(flatten)]
+    meta: &'a PageMeta,
+    /// The source path in the Content Folder, `/`-separated.
+    source: String,
+    /// The Page's URL, root-relative.
+    url: String,
+}
+
+/// Source paths in the Content Folder with their output paths in the
+/// Output Folder.
+type Planned = Vec<(PathBuf, PathBuf)>;
+
+/// Everything a Page's render needs that's the same for every Page.
+struct Shared<'a> {
+    site: &'a SiteConfig,
+    site_dir: &'a Path,
+    content_dir: PathBuf,
+    output_dir: PathBuf,
+    cascade: Cascade,
+    layouts: Layouts,
+    site_view: Value,
+    highlight: Option<HighlightCss>,
+}
+
+/// Build the site in `site_dir` into its Output Folder.
+#[must_use]
+pub fn build(site: &SiteConfig, site_dir: &Path) -> Report {
+    let mut report = Report::default();
+    let discovery = match discovery::discover(site, site_dir) {
+        Ok(discovery) => discovery,
+        Err(err) => {
+            report.diagnostics.push(Diagnostic::new(
+                Severity::Error,
+                "content-unreadable",
+                format!("can't read the Content Folder: {err}"),
+            ));
+            return report;
+        }
+    };
+    report
+        .diagnostics
+        .extend(discovery.diagnostics.iter().cloned());
+    let cascade = match Cascade::new(site, site_dir) {
+        Ok(cascade) => cascade,
+        Err(err) => {
+            report.diagnostics.push(Diagnostic::new(
+                Severity::Error,
+                "parser-options",
+                format!("can't configure the parser: {err}"),
+            ));
+            return report;
+        }
+    };
+    let output_dir = site_dir.join(&site.output);
+    let (pages, statics) = plan(&discovery, &mut report.diagnostics);
+
+    let highlight = highlight_css(site, &output_dir, &mut report.diagnostics);
+    let site_view = Value::from(Serde(SiteView {
+        title: &site.title,
+        url: site.url.as_ref().map(AsRef::as_ref),
+        highlight_css: highlight.as_ref().map(|_| format!("/{HIGHLIGHT_CSS}")),
+    }));
+    let shared = Shared {
+        site,
+        site_dir,
+        content_dir: site_dir.join(&site.content),
+        output_dir,
+        cascade,
+        layouts: Layouts::new(site, site_dir),
+        site_view,
+        highlight,
+    };
+
+    let rendered: Vec<(bool, Vec<Diagnostic>)> = pages
+        .par_iter()
+        .map_init(
+            || Processor::new(site).map_err(|err| err.to_string()),
+            |processor, (source, output)| match processor {
+                Ok(processor) => render_page(&shared, processor, source, output),
+                Err(err) => (
+                    false,
+                    vec![Diagnostic::new(
+                        Severity::Error,
+                        "parser-options",
+                        format!("can't configure the converter: {err}"),
+                    )],
+                ),
+            },
+        )
+        .collect();
+    let copied: Vec<(Copied, Option<Diagnostic>)> = statics
+        .par_iter()
+        .map(|(source, output)| copy_static(&shared, source, output))
+        .collect();
+
+    report.diagnostics.extend(shared.cascade.take_diagnostics());
+    for (written, diagnostics) in rendered {
+        report.pages += usize::from(written);
+        report.diagnostics.extend(diagnostics);
+    }
+    for (copy, diagnostic) in copied {
+        match copy {
+            Copied::Yes => report.copied += 1,
+            Copied::Unchanged => report.unchanged += 1,
+            Copied::Failed => {}
+        }
+        report.diagnostics.extend(diagnostic);
+    }
+    dedupe(&mut report.diagnostics);
+    report
+}
+
+/// Pages and Static Files with their output paths, relative to the Output
+/// Folder. Two files with one output path is an error, and only the first is
+/// written. Pages come before Static Files.
+fn plan(discovery: &Discovery, diagnostics: &mut Vec<Diagnostic>) -> (Planned, Planned) {
+    let mut claimed: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
+    claimed.insert(
+        PathBuf::from(HIGHLIGHT_CSS),
+        PathBuf::from("(the highlight stylesheet)"),
+    );
+    let mut claim = |source: &Path, output: PathBuf| {
+        if let Some(first) = claimed.get(&output) {
+            diagnostics.push(at_file(
+                Diagnostic::new(
+                    Severity::Error,
+                    "output-collision",
+                    format!(
+                        "this would be written to `{}`, like `{}`, so it isn't written",
+                        slash_path(&output),
+                        slash_path(first)
+                    ),
+                ),
+                &discovery.content_dir.join(source),
+            ));
+            return None;
+        }
+        claimed.insert(output.clone(), source.to_owned());
+        Some((source.to_owned(), output))
+    };
+    let pages = discovery
+        .of_kind(Kind::Page)
+        .filter_map(|file| claim(&file.path, file.path.with_extension("html")))
+        .collect();
+    let statics = discovery
+        .of_kind(Kind::StaticFile)
+        .filter_map(|file| claim(&file.path, file.path.clone()))
+        .collect();
+    (pages, statics)
+}
+
+/// Write the highlight stylesheet, when the site has one.
+fn highlight_css(
+    site: &SiteConfig,
+    output_dir: &Path,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<HighlightCss> {
+    let highlight = Processor::new(site)
+        .and_then(|processor| processor.highlight_css())
+        .map_err(|err| {
+            diagnostics.push(Diagnostic::new(
+                Severity::Error,
+                "highlight-css",
+                format!("can't make the highlight stylesheet: {err}"),
+            ));
+        })
+        .ok()??;
+    let path = output_dir.join(HIGHLIGHT_CSS);
+    if let Err(err) = write(&path, highlight.css.as_bytes()) {
+        diagnostics.push(unwritable(&path, &err));
+        return None;
+    }
+    Some(highlight)
+}
+
+/// Parse, render and write one Page. Returns whether it was written.
+fn render_page(
+    shared: &Shared<'_>,
+    processor: &Processor,
+    source: &Path,
+    output: &Path,
+) -> (bool, Vec<Diagnostic>) {
+    let page = shared.content_dir.join(source);
+    let mut diagnostics = Vec::new();
+    let Some((text, parsed, tree)) = parse_page(shared, processor, &page, &mut diagnostics) else {
+        return (false, diagnostics);
+    };
+    diagnostics.extend(found::diagnostics(&parsed, &tree));
+    let doc = parsed.document();
+    let (meta, problems) = page_meta(doc, &page, &text, shared.site);
+    diagnostics.extend(problems);
+    let (docinfo, problems) = docinfo(doc, &page, &text, shared.site_dir);
+    diagnostics.extend(problems);
+    if let Some(diagnostic) = style_mismatch(shared.highlight.as_ref(), &parsed, &page, &text) {
+        diagnostics.push(diagnostic);
+    }
+    let html = match processor.render(&parsed) {
+        Ok(rendered) => {
+            diagnostics.extend(
+                rendered
+                    .warnings
+                    .iter()
+                    .map(|warning| Diagnostic::from_converter_warning(warning, &tree)),
+            );
+            rendered.html
+        }
+        Err(err) => {
+            diagnostics.push(at_file(
+                Diagnostic::new(
+                    Severity::Error,
+                    "render-error",
+                    format!("can't convert this Page to HTML: {err}"),
+                ),
+                &page,
+            ));
+            return (false, diagnostics);
+        }
+    };
+
+    let (layout, template) = layout(shared, &meta, &page, &text, &mut diagnostics);
+    let view = PageView {
+        meta: &meta,
+        source: slash_path(source),
+        url: format!("/{}", slash_path(output)),
+    };
+    let html = match template {
+        Some(template) => {
+            match shared.layouts.render(
+                &template,
+                page_context(shared, &view, html, &docinfo, &layout),
+            ) {
+                Ok(html) => html,
+                Err(err) => {
+                    diagnostics.push(layout_error(&shared.layouts, &template, &err));
+                    return (false, diagnostics);
+                }
+            }
+        }
+        None => return (false, diagnostics),
+    };
+    let path = shared.output_dir.join(output);
+    match write(&path, html.as_bytes()) {
+        Ok(()) => (true, diagnostics),
+        Err(err) => {
+            diagnostics.push(unwritable(&path, &err));
+            (false, diagnostics)
+        }
+    }
+}
+
+/// Read and parse a Page, with its include tree for locating problems.
+fn parse_page(
+    shared: &Shared<'_>,
+    processor: &Processor,
+    page: &Path,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<(String, acdc_parser::ParseResult, IncludeTree)> {
+    let text = match fs::read_to_string(page) {
+        Ok(text) => text,
+        Err(err) => {
+            diagnostics.push(at_file(
+                Diagnostic::new(
+                    Severity::Error,
+                    "page-unreadable",
+                    format!("can't read this Page: {err}"),
+                ),
+                page,
+            ));
+            return None;
+        }
+    };
+    let includes = match SiteIncludes::new(shared.site_dir) {
+        Ok(includes) => includes,
+        Err(err) => {
+            diagnostics.push(Diagnostic::new(
+                Severity::Error,
+                "site-unreadable",
+                format!("can't resolve the site directory: {err}"),
+            ));
+            return None;
+        }
+    };
+    let attributes = shared.cascade.page(page);
+    let options = match processor.page_options(&attributes, includes.loader()) {
+        Ok(options) => options,
+        Err(err) => {
+            diagnostics.push(at_file(
+                Diagnostic::new(
+                    Severity::Error,
+                    "parser-options",
+                    format!("can't configure the parser for this Page: {err}"),
+                ),
+                page,
+            ));
+            return None;
+        }
+    };
+    let parsed = acdc_parser::parse_file(page, &options);
+    let tree = IncludeTree::new(page, &includes);
+    match parsed {
+        Ok(parsed) => Some((text, parsed, tree)),
+        Err(err) => {
+            diagnostics.push(Diagnostic::from_parse_error(&err, &tree));
+            None
+        }
+    }
+}
+
+/// The layout name and template for a Page. A `:page-layout:` that names no
+/// template is an error, and the Page gets the default layout.
+fn layout(
+    shared: &Shared<'_>,
+    meta: &PageMeta,
+    page: &Path,
+    text: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> (String, Option<String>) {
+    let find = |name: &str, diagnostics: &mut Vec<Diagnostic>| match shared.layouts.find(name) {
+        Ok(found) => found,
+        Err(err) => {
+            diagnostics.push(Diagnostic::new(
+                Severity::Error,
+                "layout-unreadable",
+                format!("can't look for layout `{name}`: {err}"),
+            ));
+            None
+        }
+    };
+    let requested = meta
+        .attributes
+        .get("layout")
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty() && *name != DEFAULT_LAYOUT);
+    if let Some(name) = requested {
+        if let Some(template) = find(name, diagnostics) {
+            return (name.to_owned(), Some(template));
+        }
+        diagnostics.push(locate_entry(
+            Diagnostic::new(
+                Severity::Error,
+                "unknown-layout",
+                format!("there's no layout `{name}`, so the Page gets `{DEFAULT_LAYOUT}`"),
+            )
+            .with_advice(format!(
+                "Add `{name}.html` or `{name}.html.j2` to the site's `templates/` folder or the theme's."
+            )),
+            page,
+            text,
+            "page-layout",
+        ));
+    }
+    (DEFAULT_LAYOUT.to_owned(), find(DEFAULT_LAYOUT, diagnostics))
+}
+
+fn page_context(
+    shared: &Shared<'_>,
+    page: &PageView<'_>,
+    html: String,
+    docinfo: &Docinfo,
+    layout: &str,
+) -> Value {
+    context! {
+        site => shared.site_view.clone(),
+        page => Value::from(Serde(page)),
+        content => Value::from_safe_string(html),
+        docinfo => context! {
+            head => Value::from_safe_string(docinfo.head.clone()),
+            header => Value::from_safe_string(docinfo.header.clone()),
+            footer => Value::from_safe_string(docinfo.footer.clone()),
+        },
+        layout => layout,
+    }
+}
+
+/// A template error, at the template's file and line when MiniJinja knows
+/// them.
+fn layout_error(layouts: &Layouts, template: &str, err: &minijinja::Error) -> Diagnostic {
+    let name = err.name().unwrap_or(template);
+    let mut message = format!("layout template `{name}`: {}", err.kind());
+    if let Some(detail) = err.detail() {
+        message.push_str(": ");
+        message.push_str(detail);
+    }
+    let mut diagnostic = Diagnostic::new(Severity::Error, "layout-error", message);
+    if let Some(path) = layouts.path(name) {
+        diagnostic.place = Some(Place {
+            file: path,
+            line: err.line().and_then(|line| u32::try_from(line).ok()),
+            column: None,
+        });
+    }
+    diagnostic
+}
+
+/// A warning when a Page's `highlight-style` isn't the one the site's
+/// stylesheet was made for: class names differ between styles.
+fn style_mismatch(
+    highlight: Option<&HighlightCss>,
+    parsed: &acdc_parser::ParseResult,
+    page: &Path,
+    text: &str,
+) -> Option<Diagnostic> {
+    let highlight = highlight?;
+    let attributes = parsed.document().attributes();
+    let value = |name| document_attribute_text(attributes.get(name)).map(str::trim);
+    if value("highlight-css") != Some("class") {
+        return None;
+    }
+    let style = value("highlight-style").filter(|style| !style.is_empty());
+    if style == highlight.style.as_deref() {
+        return None;
+    }
+    Some(locate_entry(
+        Diagnostic::new(
+            Severity::Warning,
+            "highlight-style-mismatch",
+            format!(
+                "this Page's `highlight-style` is `{}`, but the site's highlight stylesheet is for `{}`, so its source blocks get the wrong colours",
+                style.unwrap_or("(the default)"),
+                highlight.style.as_deref().unwrap_or("(the default)")
+            ),
+        )
+        .with_advice(
+            "Set `highlight-style` in `site.toml`'s `[attributes]`, or set `:highlight-css: inline` on this Page.",
+        ),
+        page,
+        text,
+        "highlight-style",
+    ))
+}
+
+enum Copied {
+    Yes,
+    Unchanged,
+    Failed,
+}
+
+/// Copy a Static File, unless the copy has the same size and modification
+/// time. The copy gets the source's modification time.
+fn copy_static(shared: &Shared<'_>, source: &Path, output: &Path) -> (Copied, Option<Diagnostic>) {
+    let from = shared.content_dir.join(source);
+    let to = shared.output_dir.join(output);
+    let result = (|| -> io::Result<Copied> {
+        let metadata = fs::metadata(&from)?;
+        let modified = metadata.modified()?;
+        if let Ok(existing) = fs::metadata(&to)
+            && existing.is_file()
+            && existing.len() == metadata.len()
+            && existing.modified().is_ok_and(|time| time == modified)
+        {
+            return Ok(Copied::Unchanged);
+        }
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(&from, &to)?;
+        fs::File::options()
+            .write(true)
+            .open(&to)?
+            .set_modified(modified)?;
+        Ok(Copied::Yes)
+    })();
+    match result {
+        Ok(copy) => (copy, None),
+        Err(err) => (
+            Copied::Failed,
+            Some(at_file(
+                Diagnostic::new(
+                    Severity::Error,
+                    "static-copy",
+                    format!("can't copy this Static File to `{}`: {err}", to.display()),
+                ),
+                &from,
+            )),
+        ),
+    }
+}
+
+fn write(path: &Path, contents: &[u8]) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, contents)
+}
+
+fn unwritable(path: &Path, err: &io::Error) -> Diagnostic {
+    at_file(
+        Diagnostic::new(
+            Severity::Error,
+            "output-unwritable",
+            format!("can't write this file: {err}"),
+        ),
+        path,
+    )
+}
+
+fn at_file(mut diagnostic: Diagnostic, file: &Path) -> Diagnostic {
+    diagnostic.place = Some(Place {
+        file: file.to_owned(),
+        line: None,
+        column: None,
+    });
+    diagnostic
+}
+
+/// Drop repeats, such as one broken template reported by every Page that
+/// uses it. The first of each stays where it was.
+fn dedupe(diagnostics: &mut Vec<Diagnostic>) {
+    let mut seen = BTreeSet::new();
+    diagnostics.retain(|diagnostic| seen.insert(format!("{diagnostic:?}")));
+}

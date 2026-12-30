@@ -177,6 +177,32 @@ impl Diagnostic {
         diagnostic
     }
 
+    /// A warning from converting a Page to HTML, such as a source language
+    /// the highlighter doesn't know.
+    #[must_use]
+    pub fn from_converter_warning(
+        warning: &acdc_converters_core::Warning,
+        tree: &IncludeTree,
+    ) -> Self {
+        let mut diagnostic = Self::new(
+            Severity::Warning,
+            "converter-warning",
+            warning.message.clone().into_owned(),
+        );
+        diagnostic.advice = warning.advice().map(str::to_owned);
+        match warning.source_location() {
+            Some(location) => diagnostic.locate(location, tree),
+            None => {
+                diagnostic.place = Some(Place {
+                    file: tree.page.clone(),
+                    line: None,
+                    column: None,
+                });
+            }
+        }
+        diagnostic
+    }
+
     /// A parse that failed. `tree` holds the includes read before it failed.
     #[must_use]
     pub fn from_parse_error(error: &acdc_parser::Error, tree: &IncludeTree) -> Self {

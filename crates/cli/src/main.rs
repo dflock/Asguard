@@ -54,6 +54,9 @@ enum Format {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Render every Page into its layout and copy the Static Files into the
+    /// Output Folder.
+    Build,
     /// Print the site settings with the Profiles applied, as TOML.
     Config,
     /// List the files in the Content Folder and what each is: `page`,
@@ -115,6 +118,15 @@ fn files(
     Ok(())
 }
 
+/// `1 Page`, `2 Pages`.
+fn count(n: usize, noun: &str) -> String {
+    if n == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{n} {noun}s")
+    }
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let format = match cli.log_format {
@@ -150,6 +162,19 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         },
+        Command::Build => {
+            let report = asguard_render::build::build(&site, &cli.site);
+            for diagnostic in &report.diagnostics {
+                let _ = reporter.report(diagnostic);
+            }
+            println!(
+                "Wrote {}, copied {} ({} already up to date) to {}",
+                count(report.pages, "Page"),
+                count(report.copied, "Static File"),
+                report.unchanged,
+                cli.site.join(&site.output).display()
+            );
+        }
         Command::Files { kind, ignored } => {
             if let Err(code) = files(&site, &cli.site, &kind, ignored, &mut reporter) {
                 return code;

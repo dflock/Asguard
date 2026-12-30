@@ -14,6 +14,7 @@ use jiff::{
     civil::{Date, DateTime, Time},
     tz::{Offset, TimeZone},
 };
+use serde::{Serialize, Serializer};
 
 use crate::{
     config::SiteConfig,
@@ -23,8 +24,9 @@ use crate::{
 /// The prefix of Page attributes, which templates see without it.
 pub const PAGE_PREFIX: &str = "page-";
 
-/// What a Page's header says about it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What a Page's header says about it. Templates see it as `page`, with
+/// dates as RFC 3339 text such as `2024-05-08T14:30:00-07:00`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PageMeta {
     /// The title as plain text, with the subtitle joined back on after `: `.
     /// `None` when the Page has no title.
@@ -41,10 +43,13 @@ pub struct PageMeta {
     /// `:page-tags:` split at commas, or else the keywords.
     pub tags: Vec<String>,
     /// `:page-draftdate:`, in the site time zone.
+    #[serde(serialize_with = "rfc3339")]
     pub draftdate: Option<ZonedDateTime>,
     /// `:page-pubdate:`, in the site time zone.
+    #[serde(serialize_with = "rfc3339")]
     pub pubdate: Option<ZonedDateTime>,
     /// `revdate`, from `:revdate:` or the revision line, in the site time zone.
+    #[serde(serialize_with = "rfc3339")]
     pub revdate: Option<ZonedDateTime>,
     /// `revnumber`, for versioned docs.
     pub revnumber: Option<String>,
@@ -60,12 +65,20 @@ pub struct PageMeta {
 }
 
 /// One author.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Author {
     /// The full name.
     pub name: String,
     /// The email address, if the header gives one.
     pub email: Option<String>,
+}
+
+#[expect(clippy::ref_option, reason = "serde's serialize_with passes `&Option`")]
+fn rfc3339<S: Serializer>(date: &Option<ZonedDateTime>, serializer: S) -> Result<S::Ok, S::Error> {
+    match date {
+        Some(date) => serializer.collect_str(&date.strftime("%Y-%m-%dT%H:%M:%S%:z")),
+        None => serializer.serialize_none(),
+    }
 }
 
 /// Read the metadata of `doc`, the parse of the Page at `page`. `source` is
@@ -92,7 +105,7 @@ pub fn page_meta(
         match parse_date(&value, &tz) {
             Ok(date) => Some(date),
             Err(reason) => {
-                diagnostics.push(located(
+                diagnostics.push(locate_entry(
                     Diagnostic::new(
                         Severity::Error,
                         "invalid-date",
@@ -116,7 +129,7 @@ pub fn page_meta(
     diagnostics.extend(
         date_order(draftdate.as_ref(), pubdate.as_ref(), revdate.as_ref())
             .into_iter()
-            .map(|(name, diagnostic)| located(diagnostic, page, source, name)),
+            .map(|(name, diagnostic)| locate_entry(diagnostic, page, source, name)),
     );
 
     let keywords = list(text("keywords").as_deref());
@@ -253,7 +266,8 @@ fn file_stem(page: &Path) -> String {
 
 /// Point a diagnostic at the `:name:` (or unset) entry in the file's source,
 /// if it's there. It may come from an include or a default instead.
-pub(crate) fn located(diagnostic: Diagnostic, page: &Path, source: &str, name: &str) -> Diagnostic {
+#[must_use]
+pub fn locate_entry(diagnostic: Diagnostic, page: &Path, source: &str, name: &str) -> Diagnostic {
     let entries = [
         format!(":{name}:"),
         format!(":{name}!:"),

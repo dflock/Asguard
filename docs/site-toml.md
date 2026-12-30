@@ -8,6 +8,8 @@ A site has one `site.toml`, in the Site Directory (`--site <DIR>`, default the c
 |---|---|---|---|
 | `title` | string | required | The site title. Documents get it as `site-title`. |
 | `content` | string | `content` | The Content Folder, relative to the Site Directory and inside it. It must exist. |
+| `output` | string | `output` | The Output Folder, where `asguard build` writes the site, relative to the Site Directory and inside it. It can't be the Site Directory, and it can't overlap the Content Folder. Asguard never deletes anything in it. |
+| `theme` | string | none | The Theme folder, relative to the Site Directory and inside it. Its `templates/` folder holds layouts, after the site's own `templates/`. See `docs/layouts.md`. |
 | `static` | list of patterns | empty | Static folders besides `static/`: everything in them is published as it is. See `docs/content-folder.md`. |
 | `partials` | list of patterns | empty | Partial folders besides `partials/`: AsciiDoc files in them are include-only. |
 | `ignore` | list of patterns | empty | Files and folders in the Content Folder that aren't part of the site. |
@@ -29,9 +31,9 @@ Asguard sets some attributes itself, and documents can't change them:
 - `env=site`, `env-site`, `site-gen=asguard`, `site-gen-asguard` and `experimental` are set.
 - `site-title` and `site-url` come from `title` and `url`. Without `url`, `site-url` is unset.
 - `data-uri` is unset, because acdc reads its images without the include sandbox.
-- `docinfodir` is `docinfo`, in the site directory.
+- `docinfodir` is `docinfo`, in the site directory. Asguard reads docinfo itself (`docs/layouts.md`).
 
-These names can't be set in `site.toml`, nor can the built-in page attributes (`page-url` and others), `allow-uri-read` or `skip-front-matter`. Asguard also sets these defaults, which a site or document can change: `attribute-missing=warn` and, with highlighting, `source-highlighter=giallo` and `highlight-css=class`.
+These names can't be set in `site.toml`, nor can the built-in page attributes (`page-url` and others), `allow-uri-read` or `skip-front-matter`. Asguard also sets these defaults, which a site or document can change: `attribute-missing=warn`, `docinfo=shared` and, with highlighting, `source-highlighter=giallo` and `highlight-css=class`.
 
 ## Profiles
 

@@ -288,3 +288,52 @@ fn load_checks_the_content_folder_exists() {
     assert_eq!(super::load(&dir, &[]).unwrap().content, Path::new("docs"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn output_defaults_to_output_and_cant_overlap_content() {
+    assert_eq!(
+        config("title = \"S\"\n", &[]).unwrap().output,
+        Path::new("output")
+    );
+    let site = config("title = \"S\"\noutput = \"./build/site\"\n", &[]).unwrap();
+    assert_eq!(site.output, Path::new("build/site"));
+    for (value, expected) in [
+        (
+            "content/out",
+            "site.toml:2:10: the output folder `content/out` can't overlap the content folder `content`",
+        ),
+        (
+            ".",
+            "site.toml:2:10: `output` can't be the site directory itself",
+        ),
+        (
+            "../out",
+            "site.toml:2:10: `output` must be a folder inside the site directory",
+        ),
+    ] {
+        let err = message(&format!("title = \"S\"\noutput = \"{value}\"\n"), &[]);
+        assert!(err.starts_with(expected), "{err}");
+    }
+    let err = message(
+        "title = \"S\"\ncontent = \"site\"\noutput = \"site/..\"\n",
+        &[],
+    );
+    assert!(err.contains("must be a folder inside"), "{err}");
+    let err = message("title = \"S\"\ncontent = \".\"\n", &[]);
+    assert!(
+        err.contains("the output folder `output` can't overlap the content folder `.`"),
+        "{err}"
+    );
+}
+
+#[test]
+fn theme_is_a_folder_inside_the_site_directory() {
+    assert_eq!(config("title = \"S\"\n", &[]).unwrap().theme, None);
+    let site = config("title = \"S\"\ntheme = \"themes/blueprint\"\n", &[]).unwrap();
+    assert_eq!(site.theme.as_deref(), Some(Path::new("themes/blueprint")));
+    let err = message("title = \"S\"\ntheme = \"/srv/theme\"\n", &[]);
+    assert!(
+        err.starts_with("site.toml:2:9: `theme` must be a folder inside the site directory"),
+        "{err}"
+    );
+}

@@ -6,12 +6,14 @@
 //! 1. Ignored: matches an `ignore` pattern, ends with `~`, or (outside a
 //!    Static folder) starts with `.` or is in a folder that does.
 //! 2. Static File: in a Static folder (`static/` or a `static` pattern).
-//! 3. Site File: `_attributes.adoc` or `nav.adoc`.
-//! 4. Partial: an AsciiDoc file whose name, or a folder above it, starts with
+//! 3. Partial: a Page's private docinfo, `<docname>-docinfo.html`,
+//!    `<docname>-docinfo-header.html` or `<docname>-docinfo-footer.html`.
+//! 4. Site File: `_attributes.adoc` or `nav.adoc`.
+//! 5. Partial: an AsciiDoc file whose name, or a folder above it, starts with
 //!    `_`, or that's in a Partial folder (`partials/` or a `partials`
 //!    pattern).
-//! 5. Page: any other AsciiDoc file.
-//! 6. Static File: any other file.
+//! 6. Page: any other AsciiDoc file.
+//! 7. Static File: any other file.
 
 use std::{
     fmt, fs, io,
@@ -311,7 +313,11 @@ pub fn discover(site: &SiteConfig, site_dir: &Path) -> io::Result<Discovery> {
 
 /// Rules 2 to 6 for a file that isn't ignored.
 fn classify(here: Inherited, path: &Path, name: &str) -> Kind {
-    if here.static_folder || !is_asciidoc(path) {
+    if here.static_folder {
+        Kind::StaticFile
+    } else if is_private_docinfo(name) {
+        Kind::Partial
+    } else if !is_asciidoc(path) {
         Kind::StaticFile
     } else if SITE_FILES.contains(&name) {
         Kind::SiteFile
@@ -320,6 +326,21 @@ fn classify(here: Inherited, path: &Path, name: &str) -> Kind {
     } else {
         Kind::Page
     }
+}
+
+/// `<docname>-docinfo.html` and its `-header` and `-footer` forms, which a
+/// Page with `:docinfo: private` reads (see `crate::docinfo`).
+fn is_private_docinfo(name: &str) -> bool {
+    [
+        "-docinfo.html",
+        "-docinfo-header.html",
+        "-docinfo-footer.html",
+    ]
+    .iter()
+    .any(|suffix| {
+        name.strip_suffix(suffix)
+            .is_some_and(|stem| !stem.is_empty())
+    })
 }
 
 fn unreadable(err: &walkdir::Error) -> Diagnostic {

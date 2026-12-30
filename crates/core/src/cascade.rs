@@ -209,7 +209,7 @@ impl Cascade {
         let mut attributes = inherited.clone();
         for (name, assignment, markup) in assignments(parsed.document()) {
             if RESERVED_ATTRIBUTES.contains(&name.to_lowercase().as_str()) {
-                problems.push(meta::located(
+                problems.push(meta::locate_entry(
                     Diagnostic::new(
                         Severity::Warning,
                         "reserved-attribute",
@@ -222,7 +222,7 @@ impl Cascade {
                 continue;
             }
             if markup {
-                problems.push(meta::located(
+                problems.push(meta::locate_entry(
                     Diagnostic::new(
                         Severity::Warning,
                         "folder-attribute-markup",

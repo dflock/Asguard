@@ -31,6 +31,9 @@ pub const DEFAULT_TIMEZONE: &str = "UTC";
 /// The default for `content`.
 pub const DEFAULT_CONTENT_DIR: &str = "content";
 
+/// The default for `output`.
+pub const DEFAULT_OUTPUT_DIR: &str = "output";
+
 /// The default for `includes.max_total_bytes`: 64 MiB, acdc's own default.
 pub const DEFAULT_MAX_TOTAL_INCLUDE_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -76,6 +79,13 @@ pub struct SiteConfig {
     /// The content folder, relative to the site directory. Includes can read
     /// anything in the site directory, not only the content folder.
     pub content: PathBuf,
+    /// The Output Folder, relative to the site directory, where the build
+    /// writes the site.
+    pub output: PathBuf,
+    /// The Theme folder, relative to the site directory. Its `templates/`
+    /// come after the site's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<PathBuf>,
     /// Patterns for Static folders, besides `static/` (see
     /// [`crate::discovery::Pattern`]).
     #[serde(rename = "static")]
@@ -242,6 +252,8 @@ struct Layer {
     timezone: Option<Spanned<String>>,
     author: Option<String>,
     content: Option<Spanned<String>>,
+    output: Option<Spanned<String>>,
+    theme: Option<Spanned<String>>,
     #[serde(rename = "static")]
     static_folders: Option<Vec<Spanned<String>>>,
     partials: Option<Vec<Spanned<String>>>,
@@ -372,6 +384,13 @@ fn parse_in(
     };
     let content =
         content_folder(resolved.content.take(), site_dir).map_err(|(s, m)| error(s, m))?;
+    let output = output_folder(resolved.output.take(), &content).map_err(|(s, m)| error(s, m))?;
+    let theme = match resolved.theme.take() {
+        Some(theme) => {
+            Some(theme_folder(&theme, site_dir).map_err(|m| error(Some(theme.span()), m))?)
+        }
+        None => None,
+    };
     let timezone = time_zone_name(resolved.timezone.take()).map_err(|(s, m)| error(s, m))?;
     let static_folders =
         patterns(resolved.static_folders.take(), "static").map_err(|(s, m)| error(s, m))?;
@@ -394,6 +413,8 @@ fn parse_in(
         timezone,
         author: resolved.author.take(),
         content,
+        output,
+        theme,
         static_folders,
         partials,
         ignore,
@@ -450,6 +471,8 @@ struct Resolved {
     timezone: Option<Spanned<String>>,
     author: Option<String>,
     content: Option<Spanned<String>>,
+    output: Option<Spanned<String>>,
+    theme: Option<Spanned<String>>,
     static_folders: Option<Vec<Spanned<String>>>,
     partials: Option<Vec<Spanned<String>>>,
     ignore: Option<Vec<Spanned<String>>>,
@@ -490,6 +513,12 @@ impl Resolved {
         }
         if layer.content.is_some() {
             self.content = layer.content;
+        }
+        if layer.output.is_some() {
+            self.output = layer.output;
+        }
+        if layer.theme.is_some() {
+            self.theme = layer.theme;
         }
         if layer.timezone.is_some() {
             self.timezone = layer.timezone;
@@ -621,7 +650,8 @@ fn content_folder(
     let (dir, span) = match content {
         Some(content) => {
             let span = content.span();
-            let dir = content_dir(content.get_ref()).map_err(|m| (Some(span.clone()), m))?;
+            let dir =
+                folder_inside(content.get_ref(), "content").map_err(|m| (Some(span.clone()), m))?;
             (dir, Some(span))
         }
         None => (PathBuf::from(DEFAULT_CONTENT_DIR), None),
@@ -638,8 +668,65 @@ fn content_folder(
     }
 }
 
+/// The Output Folder. It can't be the Site Directory, and it can't hold the
+/// Content Folder or be inside it.
+fn output_folder(
+    output: Option<Spanned<String>>,
+    content: &Path,
+) -> Result<PathBuf, (Option<Range<usize>>, String)> {
+    let without_dots = |path: &Path| -> PathBuf {
+        path.components()
+            .filter(|part| !matches!(part, std::path::Component::CurDir))
+            .collect()
+    };
+    let (dir, span) = match output {
+        Some(output) => {
+            let span = output.span();
+            let dir =
+                folder_inside(output.get_ref(), "output").map_err(|m| (Some(span.clone()), m))?;
+            (without_dots(&dir), Some(span))
+        }
+        None => (PathBuf::from(DEFAULT_OUTPUT_DIR), None),
+    };
+    let content = without_dots(content);
+    if dir.as_os_str().is_empty() {
+        return Err((
+            span,
+            "`output` can't be the site directory itself".to_owned(),
+        ));
+    }
+    if dir.starts_with(&content) || content.starts_with(&dir) {
+        let shown = if content.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            &content
+        };
+        return Err((
+            span,
+            format!(
+                "the output folder `{}` can't overlap the content folder `{}`",
+                dir.display(),
+                shown.display()
+            ),
+        ));
+    }
+    Ok(dir)
+}
+
+/// The Theme folder, checked to exist when `site_dir` is given.
+fn theme_folder(theme: &Spanned<String>, site_dir: Option<&Path>) -> Result<PathBuf, String> {
+    let dir = folder_inside(theme.get_ref(), "theme")?;
+    match site_dir {
+        Some(site_dir) if !site_dir.join(&dir).is_dir() => Err(format!(
+            "the theme folder `{}` doesn't exist",
+            dir.display()
+        )),
+        _ => Ok(dir),
+    }
+}
+
 /// A folder inside the site directory, written relative to it.
-fn content_dir(value: &str) -> Result<PathBuf, String> {
+fn folder_inside(value: &str, setting: &str) -> Result<PathBuf, String> {
     let path = Path::new(value);
     let inside = !value.is_empty()
         && path.components().all(|part| {
@@ -652,7 +739,7 @@ fn content_dir(value: &str) -> Result<PathBuf, String> {
         Ok(path.components().collect())
     } else {
         Err(format!(
-            "`content` must be a folder inside the site directory, written relative to it, not `{value}`"
+            "`{setting}` must be a folder inside the site directory, written relative to it, not `{value}`"
         ))
     }
 }

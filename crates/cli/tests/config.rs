@@ -121,3 +121,37 @@ fn files_lists_each_kind() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("unknown-kind"));
 }
+
+#[test]
+fn build_writes_the_site() {
+    let fixture = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/site"));
+    let site = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli-build");
+    let _ = std::fs::remove_dir_all(&site);
+    for file in [
+        "site.toml",
+        "content/index.adoc",
+        "content/partials/note.adoc",
+    ] {
+        std::fs::create_dir_all(site.join(file).parent().unwrap()).unwrap();
+        std::fs::copy(fixture.join(file), site.join(file)).unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_asguard"))
+        .arg("--site")
+        .arg(&site)
+        .args(["build", "-a", "greeting=Hi"])
+        .output()
+        .expect("run asguard");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        stdout.starts_with("Wrote 1 Page, copied 0 Static Files (0 already up to date) to "),
+        "{stdout}"
+    );
+    let html = std::fs::read_to_string(site.join("output/index.html")).unwrap();
+    assert!(html.contains("<h1>Home</h1>"), "{html}");
+    assert!(!site.join("output/partials").exists());
+}

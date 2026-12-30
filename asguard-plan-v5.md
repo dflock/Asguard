@@ -1,6 +1,6 @@
 # Asguard: an AsciiDoc-native static site generator in Rust (plan v5)
 
-v5 records the decisions from the design review of 2026-12-18. v1 is now defined as the replacement for Pelican on the author's own site (section 0), and the roadmap is a series of milestones toward that cutover (section 7). The plan uses the vocabulary in `GLOSSARY.md` (Page, Partial, Static File, Site File, Document, Alias, Redirect Rule, Draft, Unlisted, Collection, Taxonomy, Category, Tag, Listing, Feed, Series, Related Pages, Profile, Site Model, Word Count, Indexing, Term Index). Decisions that are hard to reverse are in `docs/adr/`.
+v5 records the decisions from the design review of 2026-12-18. v1 is now defined as the replacement for Pelican on the author's own site (section 0), and the roadmap is a series of milestones toward that cutover (section 7). The plan uses the vocabulary in `GLOSSARY.md` (Page, Partial, Static File, Site File, Document, Alias, Redirect Rule, Draft, Unlisted, Collection, Taxonomy, Category, Tag, Listing, Feed, Series, Related Pages, Layout, Theme, Asset, Profile, Site Model, Output Folder, Word Count, Indexing, Term Index). Decisions that are hard to reverse are in `docs/adr/`.
 
 Checked against acdc `main` at `bccfd58ff` (2026-12-24). That includes the extension API from the #504 split (#551, #553, #554, #565, #566), the parser memory work from #617, the conversion-time xref resolver (#649), and fixes for five of the six issues Asguard filed (#621–#623, #627, #629). Phase 0 is done: see `spike/RESULTS.md`. Upstream issue drafts are in `upstream-issues/`; the #504 feedback and its status are in `02-pr504-extensions-feedback.md`. File and line references are to the acdc repository.
 
@@ -200,7 +200,7 @@ A Cargo workspace at the repository root: **core** (Site Model, include provider
 2. **Parse** in parallel with rayon, one result per page, with the site's extension `Registry` in the parser options only when the site has site macros (none in v1), each with its own site include provider, with unknown block-macro warnings on.
 3. **Indexing.** Build the Site Model, which owns its data (ADR 0001), from each Document's references (including discrete headings), TOC entries, header attributes, summaries, index terms, bibliography and glossary entries, titled blocks, lifecycle markers, external URLs, image targets, site macros, Word Counts and Series. Drafts are indexed too. Store each Page's include set. Parse `nav.adoc` files.
 4. **Resolve.** Compute output URLs, register page aliases, and validate xrefs, navigation entries, local file links and image targets against the Site Model.
-5. **Render.** Convert each AST in embedded mode with a per-thread `Converter` and the SSG's block renderers, which read the Site Model for macro output and template overrides, and with the site's reference resolver, which reads the Site Model for cross-page URLs and link text. Book pages are split with subtree rendering. Then apply layouts.
+5. **Render.** Convert each AST in embedded mode with a per-thread `Converter` and the SSG's block renderers, which read the Site Model for macro output and template overrides, and with the site's reference resolver, which reads the Site Model for cross-page URLs and link text. Book pages are split with subtree rendering. Then apply layouts: MiniJinja templates from the site's `templates/`, then the Theme's (`docs/layouts.md`).
 6. **Emit** pages, feeds, the search index, the term index, redirects, a 404 page, and (with a site URL) the sitemap and `robots.txt`.
 
 Indexing before rendering is the key decision: every page knows every other page's titles, anchors and attributes before any HTML is written. Rendering reads the Site Model and never modifies Documents.
@@ -214,7 +214,7 @@ The library defaults (`Secure`) are wrong for an SSG, so every setting is explic
 | Parser safe mode | `Unsafe` with the site include provider | Includes resolve relative to the containing file, as in Asciidoctor; the provider enforces the sandbox |
 | Converter safe mode | `Unsafe` | `Safe` would confine inline SVG to the page's own folder, which breaks shared image folders. Indexing validates image targets instead (section 4, "Images and assets") |
 | `with_attributes` (locked) | `env=site`, `env-site`, `site-gen=asguard`, `site-gen-asguard`, `site-title`, `site-url`, the built-in page attributes, `experimental`, `skip-front-matter` (when migrating), `data-uri!` (unless the site enables embedding), `docinfodir`, CLI `-a` values, profile attributes | Documents cannot override these |
-| `with_defaults` | Site config, language labels, per-directory `_attributes.adoc`, `source-highlighter=giallo`, `highlight-css=class`, `highlight-style`, `docinfo` | Documents can override these |
+| `with_defaults` | Site config, language labels, per-directory `_attributes.adoc`, `source-highlighter=giallo`, `highlight-css=class`, `highlight-style`, `docinfo=shared` | Documents can override these |
 | `allow-uri-read` | Only when the site enables remote includes | A document cannot grant itself this |
 | Compatibility mode | `CompatibilityMode::Asciidoctor`, set explicitly | Stable parsing if the upstream default changes |
 | `with_unknown_block_macro_warnings` | `true` | A misspelt block macro is a located warning, promoted to an error |
@@ -402,7 +402,7 @@ Titled blocks with IDs and numbered captions are indexed with their label, numbe
 
 ### Source blocks — *acdc*
 
-Enable `highlighting` and default `source-highlighter` to `giallo`. Since #632, any other name, such as `rouge`, still highlights with giallo but warns once per document, so `rouge` would warn on every page. Pages that must also build with Asciidoctor can set `rouge` themselves, behind `ifndef::env-site[]`. `none` or unsetting it turns highlighting off. Use `:highlight-css: class` so themes control colours, and have the SSG write `acdc-highlight.css` into the theme assets, regenerated with the HTML. A light/dark `highlight-style` pair with `:dark-mode: auto` follows the reader's colour scheme. No client-side JavaScript is needed.
+Enable `highlighting` and default `source-highlighter` to `giallo`. Since #632, any other name, such as `rouge`, still highlights with giallo but warns once per document, so `rouge` would warn on every page. Pages that must also build with Asciidoctor can set `rouge` themselves, behind `ifndef::env-site[]`. `none` or unsetting it turns highlighting off. Use `:highlight-css: class` so themes control colours, and have the SSG write `acdc-highlight.css` into the Output Folder, regenerated with the HTML. The stylesheet is made from the site's attributes, and class names differ between styles, so `highlight-style` is set site-wide; a Page with another style gets a warning. acdc doesn't expose the CSS, so Asguard takes it from the head of an empty standalone conversion (upstream draft 15). A light/dark `highlight-style` pair with `:dark-mode: auto` follows the reader's colour scheme. No client-side JavaScript is needed.
 
 ### STEM — *acdc (blocks), H1 (inline)*
 
@@ -483,7 +483,7 @@ Because image reads bypass the include provider (P8), the site locks `data-uri!`
 
 ### Head and footer content — *SSG*
 
-Embedded output omits docinfo, so the SSG reads docinfo files itself: `docinfo.html`, `docinfo-header.html` and `docinfo-footer.html` from the site's locked `docinfodir` (`:docinfo: shared`), and `<docname>-docinfo*.html` next to a page (`private`). It applies attribute substitution following `docinfosubs`, and the layout places them in the head, after `<body>` and before `</body>`. A site can also emit a Content Security Policy, using acdc's exported MathJax config hash.
+Embedded output omits docinfo, so the SSG reads docinfo files itself: `docinfo.html`, `docinfo-header.html` and `docinfo-footer.html` from the site's locked `docinfodir` (`:docinfo: shared`, the default), and `<docname>-docinfo*.html` next to a page (`private`), which discovery classes as Partials. It applies attribute substitution following `docinfosubs`, and the layout places them in the head, after `<body>` and before `</body>` (`docs/layouts.md`). A site can also emit a Content Security Policy, using acdc's exported MathJax config hash.
 
 ### External link checking — *acdc + SSG, opt-in*
 

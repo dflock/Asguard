@@ -23,7 +23,8 @@ pub const DOCINFO_DIR: &str = "docinfo";
 /// - `docdir`, `docfile` and `user-home` don't reveal the build machine's paths.
 /// - The include budget comes from `includes.max_total_bytes`.
 /// - Locked attributes: Asguard's own (`env`, `site-gen`, `site-title`, ...)
-///   and the Profiles'. Defaults: `attribute-missing=warn`, then the site's.
+///   and the Profiles'. Defaults: `attribute-missing=warn`, `docinfo=shared`,
+///   then the site's.
 ///
 /// No extension registry is set, so parses use acdc's compact storage.
 #[must_use]
@@ -70,7 +71,11 @@ fn locked_attributes(site: &SiteConfig) -> Vec<(String, AttributeValue<'static>)
 
 /// Attributes documents can override.
 fn default_attributes(site: &SiteConfig) -> Vec<(String, AttributeValue<'static>)> {
-    let mut attributes = vec![("attribute-missing".to_owned(), "warn".into())];
+    let mut attributes = vec![
+        ("attribute-missing".to_owned(), "warn".into()),
+        // Asguard reads the files itself (`docinfo` in asguard-core).
+        ("docinfo".to_owned(), "shared".into()),
+    ];
     attributes.extend(
         site.attributes
             .iter()

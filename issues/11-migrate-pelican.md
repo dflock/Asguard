@@ -32,6 +32,12 @@ A check of `refs/content` with the metadata rules applied in memory found more t
 
 With those applied, all 132 posts get a title, a publication date and a slug; `stats/stats.adoc` (retired) has no title.
 
+## Found while doing #9 (2026-12-28)
+
+`asguard build` on a copy of `refs/content`, with the `site.toml` above, renders all 139 Pages. Its only errors are the four includes in the scope list: the two missing gig playlists (`{slug}-setlist.adoc` on the Gogol Bordello review, `{slug}-playlist.adoc` on Kraftwerk) and the two files outside the repository. 145 of its 148 `missing-attribute` warnings are `{static}`.
+
+- **Pelican's default layouts.** Pelican gives posts `article.html.j2` and Pages in `pages/` `page.html.j2`. Asguard's default is `page` for every Page, so the script adds `content/posts/_attributes.adoc` with `:page-layout: article`. The reviews keep their own `:page-layout: review`, which wins over the folder's.
+
 ## Done when
 
 - After the script, no Pelican metadata keys or `{filename}`/`{static}` references remain.
