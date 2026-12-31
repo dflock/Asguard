@@ -154,4 +154,33 @@ fn build_writes_the_site() {
     let html = std::fs::read_to_string(site.join("output/index.html")).unwrap();
     assert!(html.contains("<h1>Home</h1>"), "{html}");
     assert!(!site.join("output/partials").exists());
+
+    // Drafts aren't written without the `draft` Profile, and the summary
+    // says so.
+    std::fs::write(
+        site.join("content/wip.adoc"),
+        "= WIP\n:page-draft:\n\nSoon.\n",
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_asguard"))
+            .arg("--site")
+            .arg(&site)
+            .args(args)
+            .output()
+            .expect("run asguard");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let stdout = run(&["build"]);
+    assert!(
+        stdout.starts_with("Wrote 1 Page (1 Draft not published), copied 0 files"),
+        "{stdout}"
+    );
+    assert!(!site.join("output/wip.html").exists());
+    let stdout = run(&["--profile", "draft", "build"]);
+    assert!(
+        stdout.starts_with("Wrote 2 Pages, copied 0 files"),
+        "{stdout}"
+    );
+    assert!(site.join("output/wip.html").is_file());
 }

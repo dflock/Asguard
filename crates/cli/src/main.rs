@@ -167,8 +167,13 @@ fn main() -> ExitCode {
             for diagnostic in &report.diagnostics {
                 let _ = reporter.report(diagnostic);
             }
+            let drafts = if report.drafts == 0 {
+                String::new()
+            } else {
+                format!(" ({} not published)", count(report.drafts, "Draft"))
+            };
             println!(
-                "Wrote {}, copied {} ({} already up to date) to {}",
+                "Wrote {}{drafts}, copied {} ({} already up to date) to {}",
                 count(report.pages, "Page"),
                 count(report.copied, "file"),
                 report.unchanged,

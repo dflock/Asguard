@@ -556,3 +556,34 @@ fn layouts_can_end_in_html_jinja_html_or_jinja() {
     assert_eq!(output(&site, "b.html"), "REVIEW B &amp; C");
     assert_eq!(output(&site, "c.html"), "GIG C &amp; D");
 }
+
+#[test]
+fn drafts_are_written_only_when_drafts_are_published() {
+    let files = [
+        ("templates/page.html", "{{ page.title }}"),
+        ("content/done.adoc", "= Done\n"),
+        // A Draft's problems are still reported.
+        (
+            "content/wip.adoc",
+            "= WIP\n:page-draft:\n:page-layout: nowhere\n\nSoon.\n",
+        ),
+        // Unlisted Pages are written.
+        ("content/404.adoc", "= Not Found\n:page-unlisted:\n"),
+    ];
+    let site = site("drafts", &files);
+    fs::write(site.join("site.toml"), "title = \"S\"\n").unwrap();
+    let report = run(&site);
+    assert_eq!(codes(&site, &report), ["unknown-layout content/wip.adoc:3"]);
+    assert_eq!((report.pages, report.drafts), (2, 1));
+    assert!(!site.join("output/wip.html").exists());
+    assert_eq!(output(&site, "404.html"), "Not Found");
+
+    fs::write(
+        site.join("site.toml"),
+        "title = \"S\"\npublish_drafts = true\n",
+    )
+    .unwrap();
+    let report = run(&site);
+    assert_eq!((report.pages, report.drafts), (3, 0));
+    assert_eq!(output(&site, "wip.html"), "WIP");
+}

@@ -39,6 +39,8 @@ pub struct Report {
     pub diagnostics: Vec<Diagnostic>,
     /// Pages written.
     pub pages: usize,
+    /// Drafts rendered but not written, because `publish_drafts` is off.
+    pub drafts: usize,
     /// Static Files and theme Assets copied.
     pub copied: usize,
     /// Static Files and theme Assets already up to date.
@@ -145,14 +147,14 @@ pub fn build(site: &SiteConfig, site_dir: &Path) -> Report {
         highlight,
     };
 
-    let rendered: Vec<(bool, Vec<Diagnostic>)> = pages
+    let rendered: Vec<(Rendered, Vec<Diagnostic>)> = pages
         .par_iter()
         .map_init(
             || Processor::new(site).map_err(|err| err.to_string()),
             |processor, (source, output)| match processor {
                 Ok(processor) => render_page(&shared, processor, source, output),
                 Err(err) => (
-                    false,
+                    Rendered::Failed,
                     vec![Diagnostic::new(
                         Severity::Error,
                         "parser-options",
@@ -168,8 +170,12 @@ pub fn build(site: &SiteConfig, site_dir: &Path) -> Report {
         .collect();
 
     report.diagnostics.extend(shared.cascade.take_diagnostics());
-    for (written, diagnostics) in rendered {
-        report.pages += usize::from(written);
+    for (rendered, diagnostics) in rendered {
+        match rendered {
+            Rendered::Written => report.pages += 1,
+            Rendered::Draft => report.drafts += 1,
+            Rendered::Failed => {}
+        }
         report.diagnostics.extend(diagnostics);
     }
     for (copy, diagnostic) in copied {
@@ -306,16 +312,27 @@ fn highlight_css(
 }
 
 /// Parse, render and write one Page. Returns whether it was written.
+/// What happened to one Page.
+enum Rendered {
+    Written,
+    /// A Draft, rendered for its diagnostics but not written.
+    Draft,
+    Failed,
+}
+
+/// Render one Page into its layout and write it. A Draft goes through every
+/// step, so its problems are reported, but it's written only when
+/// `publish_drafts` is on (the `draft` Profile).
 fn render_page(
     shared: &Shared<'_>,
     processor: &Processor,
     source: &Path,
     output: &Path,
-) -> (bool, Vec<Diagnostic>) {
+) -> (Rendered, Vec<Diagnostic>) {
     let page = shared.content_dir.join(source);
     let mut diagnostics = Vec::new();
     let Some((text, parsed, tree)) = parse_page(shared, processor, &page, &mut diagnostics) else {
-        return (false, diagnostics);
+        return (Rendered::Failed, diagnostics);
     };
     diagnostics.extend(found::diagnostics(&parsed, &tree));
     let doc = parsed.document();
@@ -345,7 +362,7 @@ fn render_page(
                 ),
                 &page,
             ));
-            return (false, diagnostics);
+            return (Rendered::Failed, diagnostics);
         }
     };
 
@@ -364,18 +381,21 @@ fn render_page(
                 Ok(html) => html,
                 Err(err) => {
                     diagnostics.push(layout_error(&shared.layouts, &template, &err));
-                    return (false, diagnostics);
+                    return (Rendered::Failed, diagnostics);
                 }
             }
         }
-        None => return (false, diagnostics),
+        None => return (Rendered::Failed, diagnostics),
     };
+    if meta.draft && !shared.site.publish_drafts {
+        return (Rendered::Draft, diagnostics);
+    }
     let path = shared.output_dir.join(output);
     match write(&path, html.as_bytes()) {
-        Ok(()) => (true, diagnostics),
+        Ok(()) => (Rendered::Written, diagnostics),
         Err(err) => {
             diagnostics.push(unwritable(&path, &err));
-            (false, diagnostics)
+            (Rendered::Failed, diagnostics)
         }
     }
 }

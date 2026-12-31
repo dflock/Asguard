@@ -16,7 +16,7 @@ A site has one `site.toml`, in the Site Directory (`--site <DIR>`, default the c
 | `timezone` | string | `UTC` | The IANA time zone, such as `America/Vancouver`, for dates without an offset and for the day in dated URLs. Asguard has its own copy of the time zone database, so builds don't depend on the machine. |
 | `author` | string | none | The author of Pages whose header names none. |
 | `url` | string | none | The absolute site URL, `http://` or `https://`, with no query or fragment. A trailing `/` is added. Documents get it as `site-url`. Without it, links are root-relative and no Feeds or sitemap are written. |
-| `publish_drafts` | boolean | `false` | Publish Drafts. The `draft` Profile sets it. |
+| `publish_drafts` | boolean | `false` | Write Drafts to the Output Folder. Without it, Drafts are rendered for their diagnostics but not written. The `draft` Profile sets it. |
 | `feeds.enabled` | boolean | on when `url` is set | Write Feeds. `true` without `url` is an error. |
 | `sitemap.enabled` | boolean | on when `url` is set | Write the sitemap. `true` without `url` is an error. |
 | `includes.max_total_bytes` | integer | 67108864 (64 MiB) | The most bytes of included content one Page can read. A document can't raise it. |

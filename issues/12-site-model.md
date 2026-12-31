@@ -10,6 +10,7 @@ Indexing before rendering lets every Page know every other Page's titles, anchor
 
 - Owned Site Model types: Pages (metadata, anchors including discrete headings, references, includes, images, TOC entries, summaries), Static Files.
 - Indexing in parallel from the parse results; Drafts are indexed and marked.
+- Keep `asguard build`'s rule, added during #11: a Draft is rendered (its diagnostics count) but written only with `publish_drafts`.
 - No references into Documents (ADR 0001).
 
 ## Done when

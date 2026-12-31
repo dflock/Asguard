@@ -6,6 +6,8 @@ Until URLs are computed (#13), each file keeps its Content Folder path. `posts/t
 
 A Theme's Assets are the files in its `static/` folder, such as CSS, fonts, scripts and images. They're copied unchanged to `theme/` in the Output Folder, so `themes/blueprint/static/css/main.css` is served at `/theme/css/main.css`, as in Pelican. There's no bundling or fingerprinting. A Page or Static File with the same output path replaces the Theme's Asset, so a site can replace one Asset without changing its Theme. Symlinks in `static/` follow the Content Folder's rules: one to a file inside the Site Directory is copied, and others are skipped with a `theme-symlink` warning.
 
+A Draft (`:page-draft:`) is rendered like any Page, so its problems are reported, but it's written only when `publish_drafts` is on, as the `draft` Profile sets it: `asguard --profile draft build`. The summary line counts the Drafts it didn't write. An Unlisted Page (`:page-unlisted:`) is written as usual. A Draft written by an earlier draft build stays in the Output Folder until you delete it, because Asguard never deletes anything there.
+
 Pages render in parallel. The diagnostics come out in path order, so two builds of the same site report the same thing.
 
 ## Choosing a layout
