@@ -183,4 +183,22 @@ fn build_writes_the_site() {
         "{stdout}"
     );
     assert!(site.join("output/wip.html").is_file());
+
+    // `--timings` adds one line, which `tools/perf/perf.py` reads.
+    let stdout = run(&["build", "--timings"]);
+    let timings = stdout.lines().nth(1).unwrap_or_default();
+    let phases: Vec<&str> = timings
+        .strip_prefix("Timings: ")
+        .unwrap_or_else(|| panic!("{stdout}"))
+        .split(", ")
+        .map(|phase| {
+            let (name, ms) = phase.rsplit_once(' ').unwrap().0.rsplit_once(' ').unwrap();
+            assert!(ms.parse::<f64>().is_ok(), "{timings}");
+            name
+        })
+        .collect();
+    assert_eq!(
+        phases,
+        ["Site Model", "rendering", "copying", "build", "diagnostics"]
+    );
 }

@@ -4,6 +4,7 @@ use std::{
     io::{self, IsTerminal, Write as _},
     path::PathBuf,
     process::ExitCode,
+    time::{Duration, Instant},
 };
 
 use asguard_core::{
@@ -56,7 +57,11 @@ enum Format {
 enum Command {
     /// Render every Page into its layout and copy the Static Files and theme
     /// Assets into the Output Folder.
-    Build,
+    Build {
+        /// Also print how long each phase took.
+        #[arg(long)]
+        timings: bool,
+    },
     /// Print the site settings with the Profiles applied, as TOML.
     Config,
     /// List the files in the Content Folder and what each is: `page`,
@@ -70,6 +75,19 @@ enum Command {
         #[arg(long)]
         ignored: bool,
     },
+}
+
+/// The `--timings` line. `tools/perf/perf.py` reads it, so keep the format.
+fn timings_line(timings: &asguard_render::build::Timings, reporting: Duration) -> String {
+    let ms = |duration: Duration| format!("{:.1} ms", duration.as_secs_f64() * 1000.0);
+    format!(
+        "Timings: Site Model {}, rendering {}, copying {}, build {}, diagnostics {}",
+        ms(timings.site_model),
+        ms(timings.render),
+        ms(timings.copy),
+        ms(timings.total),
+        ms(reporting)
+    )
 }
 
 /// `asguard files`.
@@ -162,11 +180,13 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         },
-        Command::Build => {
+        Command::Build { timings } => {
             let report = asguard_render::build::build(&site, &cli.site);
+            let reporting = Instant::now();
             for diagnostic in &report.diagnostics {
                 let _ = reporter.report(diagnostic);
             }
+            let reporting = reporting.elapsed();
             let drafts = if report.drafts == 0 {
                 String::new()
             } else {
@@ -179,6 +199,9 @@ fn main() -> ExitCode {
                 report.unchanged,
                 cli.site.join(&site.output).display()
             );
+            if timings {
+                println!("{}", timings_line(&report.timings, reporting));
+            }
         }
         Command::Files { kind, ignored } => {
             if let Err(code) = files(&site, &cli.site, &kind, ignored, &mut reporter) {

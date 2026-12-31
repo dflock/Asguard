@@ -50,6 +50,16 @@ cargo build --workspace --locked --no-default-features
 
 The GitHub workflows (`ci.yml`, `acdc-main.yml`) run only when started by hand from the Actions tab or with `gh workflow run`.
 
+## Performance
+
+Asguard is meant to be fast, so check that a change doesn't slow it down. Do this especially for parsing, rendering, writing files and dependency bumps such as the acdc pin:
+
+```sh
+python3 -I tools/perf/perf.py
+```
+
+It builds the current site and the 17,100-Page spike corpus with the release binary, then compares their time and memory with `tools/perf/baseline.json`. If anything is more than 10% worse, it fails. It takes about 80 s. See [`tools/perf/README.md`](tools/perf/README.md).
+
 ## Static binaries
 
 The release target is `x86_64-unknown-linux-musl`; `aarch64` comes later. To build it:

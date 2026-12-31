@@ -1,0 +1,559 @@
+//! The Site Model: what Indexing copies out of each parsed Page, so the rest
+//! of the build can see every Page at once (plan v5 §3 "Build pipeline",
+//! issue #12).
+//!
+//! Everything here is owned (ADR 0001). A Page's parsed Document can be
+//! dropped after Indexing, and Listings, validation and templates still have
+//! what they need. Rendering still needs the Document, so the build keeps it
+//! separately.
+//!
+//! Indexing copies:
+//!
+//! - the header metadata ([`PageMeta`], issue #7);
+//! - the anchors any xref can target: the document, sections, discrete
+//!   headings, blocks and inline anchors, with their titles and reftext;
+//! - the TOC entries;
+//! - every xref, link and image target, at its file and line, even inside an
+//!   include;
+//! - the files the Page included;
+//! - the summary: which blocks it is, and its plain text.
+
+use std::path::{Path, PathBuf};
+
+use acdc_converters_core::{InlineTextTransform, visitor::is_non_content_block};
+use acdc_parser::{
+    ParseResult,
+    ast::{BlockKind, BlockRef, ContentRef, DocumentRef, InlineKind, LocationRef, StructuralRef},
+};
+use serde::Serialize;
+
+use crate::{
+    diagnostics::{IncludeTree, Place},
+    meta::PageMeta,
+};
+
+/// The default `summary-words`: how many words of the preamble a summary
+/// takes, as Pelican's `SUMMARY_MAX_LENGTH`.
+pub const SUMMARY_WORDS: usize = 140;
+
+/// Every Page and Static File in the site, in path order.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct SiteModel {
+    /// The Pages, Drafts included, in Content Folder path order.
+    pub pages: Vec<Page>,
+    /// The Static Files and the Theme's Assets.
+    pub static_files: Vec<StaticFile>,
+}
+
+impl SiteModel {
+    /// The Page whose source is `source`, a path in the Content Folder.
+    #[must_use]
+    pub fn page(&self, source: &Path) -> Option<&Page> {
+        self.pages
+            .binary_search_by(|page| page.source.as_path().cmp(source))
+            .ok()
+            .and_then(|index| self.pages.get(index))
+    }
+
+    /// The Pages that will be published: Drafts only when `publish_drafts`
+    /// is on.
+    pub fn published(&self, publish_drafts: bool) -> impl Iterator<Item = &Page> {
+        self.pages
+            .iter()
+            .filter(move |page| publish_drafts || !page.meta.draft)
+    }
+}
+
+/// A file published as it is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct StaticFile {
+    /// Where it comes from: the Content Folder or the Theme's Assets.
+    pub source: PathBuf,
+    /// Its path in the Output Folder.
+    pub output: PathBuf,
+}
+
+/// One Page, as Indexing found it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Page {
+    /// Its path in the Content Folder, such as `posts/tech/foo.adoc`.
+    pub source: PathBuf,
+    /// Its path in the Output Folder. Until #13, the source path with `.html`.
+    pub output: PathBuf,
+    /// The header metadata.
+    pub meta: PageMeta,
+    /// The files it included, in the order they were first read.
+    pub includes: Vec<PathBuf>,
+    /// Every ID an xref can point at.
+    pub anchors: Vec<Anchor>,
+    /// The TOC entries, in document order.
+    pub toc: Vec<TocEntry>,
+    /// Every xref, in document order.
+    pub xrefs: Vec<Xref>,
+    /// Every link, in document order.
+    pub links: Vec<Link>,
+    /// Every image, block or inline, in document order.
+    pub images: Vec<Image>,
+    /// The summary for Listings, Feeds and search.
+    pub summary: Summary,
+}
+
+impl Page {
+    /// The anchor with `id`.
+    #[must_use]
+    pub fn anchor(&self, id: &str) -> Option<&Anchor> {
+        self.anchors
+            .binary_search_by(|anchor| anchor.id.as_str().cmp(id))
+            .ok()
+            .and_then(|index| self.anchors.get(index))
+    }
+}
+
+/// Where something is written: a file, line and column, and where that file
+/// was included from, innermost first. Empty for the Page itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Location {
+    pub place: Place,
+    pub included_from: Vec<Place>,
+}
+
+/// What kind of thing an anchor names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", tag = "kind")]
+pub enum AnchorKind {
+    /// The document itself, by its header ID.
+    Document,
+    /// A section, at its level: 1 for `==`.
+    Section { level: u8 },
+    /// A discrete heading: a link target, but not in the TOC.
+    DiscreteHeading,
+    /// A block, an inline anchor or a bibliography entry.
+    Other,
+}
+
+/// An ID an xref can point at.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Anchor {
+    pub id: String,
+    #[serde(flatten)]
+    pub kind: AnchorKind,
+    /// The title as plain text, for empty xref text.
+    pub title: Option<String>,
+    /// Its reftext, which wins over the title in xref text.
+    pub reftext: Option<String>,
+    pub location: Location,
+}
+
+/// A TOC entry.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TocEntry {
+    pub id: String,
+    /// 1 for `==`.
+    pub level: u8,
+    /// The title as plain text.
+    pub title: String,
+    /// The section number, with `:sectnums:`.
+    pub number: Option<String>,
+}
+
+/// A cross reference: `xref:` or `<<…>>`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Xref {
+    /// The target as written, such as `other.adoc#intro` or `intro`.
+    pub target: String,
+    /// Whether the target is in the same Page.
+    pub local: bool,
+    /// The author's link text as plain text; none when it's empty.
+    pub text: Option<String>,
+    pub location: Location,
+}
+
+/// A link: a `link:` macro, a URL macro or a bare URL.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Link {
+    pub target: String,
+    pub location: Location,
+}
+
+/// An image.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Image {
+    pub target: String,
+    /// `image:` rather than `image::`.
+    pub inline: bool,
+    pub location: Location,
+}
+
+/// A Page's summary: where it comes from (plan v5 §4 "Page summaries"), and
+/// its plain text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Summary {
+    pub source: SummarySource,
+    /// The summary as plain text, for `<meta name="description">` and search.
+    pub text: String,
+}
+
+/// Where a summary comes from, in order of preference. Blocks are named by
+/// their index among the document's top-level blocks, or a section's, so
+/// they can be found again in the same Document when it's rendered (#22).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", tag = "kind")]
+pub enum SummarySource {
+    /// `:description:`.
+    Description,
+    /// The first `[abstract]` block among the top-level blocks.
+    Abstract { block: usize },
+    /// Top-level blocks before the first section.
+    Preamble { blocks: Vec<usize> },
+    /// With no preamble, blocks of the first section, which is top-level
+    /// block `section`.
+    FirstSection { section: usize, blocks: Vec<usize> },
+    /// Nothing to summarise.
+    None,
+}
+
+/// What Indexing needs to know about one parsed Page.
+pub struct Parsed<'a> {
+    /// Its path in the Content Folder.
+    pub source: &'a Path,
+    /// Its path in the Output Folder.
+    pub output: &'a Path,
+    pub parsed: &'a ParseResult,
+    /// For locating nodes inside includes.
+    pub tree: &'a IncludeTree,
+    /// Its header metadata, already read with [`crate::meta::page_meta`].
+    pub meta: PageMeta,
+}
+
+/// Copy what the Site Model needs out of one parsed Page.
+#[must_use]
+pub fn index_page(page: Parsed<'_>) -> Page {
+    let doc = page.parsed.document();
+    let locate = |location: LocationRef<'_>| {
+        let (place, included_from) = page.tree.place(location);
+        Location {
+            place,
+            included_from,
+        }
+    };
+    let mut walk = Walk::new(doc, &locate);
+    walk.document();
+    let toc: Vec<TocEntry> = doc
+        .toc_entries()
+        .map(|entry| TocEntry {
+            id: entry.id().to_owned(),
+            level: entry.level(),
+            title: entry.title().map_or_else(String::new, plain),
+            number: doc
+                .references()
+                .get(entry.id())
+                .and_then(acdc_parser::ast::ReferenceTargetRef::section_number)
+                .map(str::to_owned),
+        })
+        .collect();
+    let mut anchors: Vec<Anchor> = doc
+        .references()
+        .iter()
+        .map(|(id, target)| {
+            let location = locate(target.location());
+            let kind = if target.is_document() {
+                AnchorKind::Document
+            } else if let Some(entry) = toc.iter().find(|entry| entry.id == id) {
+                AnchorKind::Section { level: entry.level }
+            } else if walk.discrete.contains(&location.place) {
+                AnchorKind::DiscreteHeading
+            } else {
+                AnchorKind::Other
+            };
+            Anchor {
+                id: id.to_owned(),
+                kind,
+                title: target.title().map(plain).filter(|title| !title.is_empty()),
+                reftext: target.xreflabel().map(plain),
+                location,
+            }
+        })
+        .collect();
+    anchors.sort_by(|a, b| a.id.cmp(&b.id));
+    let summary = summary(doc, &page.meta);
+    Page {
+        source: page.source.to_owned(),
+        output: page.output.to_owned(),
+        includes: page.tree.includes().map(Path::to_owned).collect(),
+        anchors,
+        toc,
+        xrefs: walk.xrefs,
+        links: walk.links,
+        images: walk.images,
+        summary,
+        meta: page.meta,
+    }
+}
+
+/// Content as plain text, as a Page's title is (#7, S2).
+fn plain(content: ContentRef<'_>) -> String {
+    InlineTextTransform::default()
+        .rendered()
+        .decode_char_refs(true)
+        .line_break(" ")
+        .content_to_string(content)
+        .trim()
+        .to_owned()
+}
+
+/// A walk over every inline in a Document, collecting xrefs, links and
+/// images. Footnotes are walked once, from the document's list, not where
+/// they're referenced.
+struct Walk<'doc, 'l> {
+    doc: DocumentRef<'doc>,
+    locate: &'l dyn Fn(LocationRef<'_>) -> Location,
+    xrefs: Vec<Xref>,
+    links: Vec<Link>,
+    images: Vec<Image>,
+    /// Where each discrete heading starts, to tell its anchor apart.
+    discrete: Vec<Place>,
+}
+
+impl<'doc, 'l> Walk<'doc, 'l> {
+    fn new(doc: DocumentRef<'doc>, locate: &'l dyn Fn(LocationRef<'_>) -> Location) -> Self {
+        Self {
+            doc,
+            locate,
+            xrefs: Vec::new(),
+            links: Vec::new(),
+            images: Vec::new(),
+            discrete: Vec::new(),
+        }
+    }
+
+    fn document(&mut self) {
+        if let Some(header) = self.doc.header() {
+            self.content(header.title());
+            self.content(header.subtitle());
+        }
+        for node in self.doc.descendants() {
+            self.node(node);
+        }
+        for footnote in self.doc.footnotes() {
+            self.content(Some(footnote.content()));
+        }
+    }
+
+    /// The inline content of one structural node; its children come later in
+    /// the walk.
+    fn node(&mut self, node: StructuralRef<'doc>) {
+        match node {
+            StructuralRef::Block(block) => self.block(block),
+            StructuralRef::ListItem(item) => self.content(Some(item.principal())),
+            StructuralRef::DescriptionListTerm(term) => self.content(Some(term.content())),
+            StructuralRef::DescriptionListDefinition(definition) => {
+                self.content(definition.principal());
+            }
+            StructuralRef::TableCell(cell) => {
+                for footnote in cell.footnotes() {
+                    self.content(Some(footnote.content()));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn block(&mut self, block: BlockRef<'doc>) {
+        match block.kind() {
+            BlockKind::Section(section) => self.content(section.title()),
+            BlockKind::DiscreteHeading(heading) => {
+                self.discrete.push((self.locate)(block.location()).place);
+                self.content(heading.title());
+            }
+            _ => self.content(block.metadata().title()),
+        }
+        match block.kind() {
+            BlockKind::Paragraph(paragraph) => self.content(Some(paragraph.content())),
+            BlockKind::DelimitedVerse(verse) => {
+                self.content(Some(verse.content()));
+                self.content(verse.attribution());
+                self.content(verse.citetitle());
+            }
+            BlockKind::DelimitedQuote(quote) => {
+                self.content(quote.attribution());
+                self.content(quote.citetitle());
+            }
+            BlockKind::Image(image) => self.images.push(Image {
+                target: image.source().to_string(),
+                inline: false,
+                location: (self.locate)(block.location()),
+            }),
+            _ => {}
+        }
+    }
+
+    fn content(&mut self, content: Option<ContentRef<'_>>) {
+        let Some(content) = content else { return };
+        for node in content.inlines() {
+            match node.kind() {
+                InlineKind::CrossReference(xref) => {
+                    let text = plain(xref.text());
+                    self.xrefs.push(Xref {
+                        target: xref.target().to_owned(),
+                        local: xref.target_is_local(),
+                        text: (!text.is_empty()).then_some(text),
+                        location: (self.locate)(node.location()),
+                    });
+                    self.content(Some(xref.text()));
+                }
+                InlineKind::Link(link) => {
+                    self.link(link.target().to_string(), node.location());
+                    self.content(Some(link.text()));
+                }
+                InlineKind::UrlMacro(url) => {
+                    self.link(url.target().to_string(), node.location());
+                    self.content(Some(url.text()));
+                }
+                InlineKind::Autolink(url) => self.link(url.target().to_string(), node.location()),
+                InlineKind::Image(image) => self.images.push(Image {
+                    target: image.source().to_string(),
+                    inline: true,
+                    location: (self.locate)(node.location()),
+                }),
+                InlineKind::Formatted(span) => self.content(Some(span.content())),
+                _ => {}
+            }
+        }
+    }
+
+    fn link(&mut self, target: String, location: LocationRef<'_>) {
+        self.links.push(Link {
+            target,
+            location: (self.locate)(location),
+        });
+    }
+}
+
+/// The summary, by the rule in plan v5 §4 "Page summaries": `:description:`,
+/// then an `[abstract]` block, then the preamble's top-level blocks within
+/// the `summary-words` budget, always up to and including the first
+/// paragraph. With no preamble, the first section's blocks, the same way.
+fn summary(doc: DocumentRef<'_>, meta: &PageMeta) -> Summary {
+    if let Some(description) = &meta.description {
+        return Summary {
+            source: SummarySource::Description,
+            text: description.clone(),
+        };
+    }
+    let blocks: Vec<BlockRef<'_>> = doc.blocks().collect();
+    if let Some(block) = blocks
+        .iter()
+        .position(|block| block.metadata().style() == Some("abstract"))
+    {
+        return Summary {
+            source: SummarySource::Abstract { block },
+            text: text_of(&blocks[block..=block]),
+        };
+    }
+    let budget = doc
+        .attributes()
+        .get("summary-words")
+        .and_then(|value| value.as_str())
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(SUMMARY_WORDS);
+    let first_section = blocks
+        .iter()
+        .position(|block| matches!(block.kind(), BlockKind::Section(_)));
+    let preamble = &blocks[..first_section.unwrap_or(blocks.len())];
+    let chosen = choose(preamble, budget);
+    if !chosen.is_empty() {
+        let text = text_of(&chosen.iter().map(|&i| preamble[i]).collect::<Vec<_>>());
+        return Summary {
+            source: SummarySource::Preamble { blocks: chosen },
+            text,
+        };
+    }
+    if let Some(section) = first_section
+        && let BlockKind::Section(first) = blocks[section].kind()
+    {
+        let inner: Vec<BlockRef<'_>> = first.blocks().collect();
+        let chosen = choose(&inner, budget);
+        if !chosen.is_empty() {
+            let text = text_of(&chosen.iter().map(|&i| inner[i]).collect::<Vec<_>>());
+            return Summary {
+                source: SummarySource::FirstSection {
+                    section,
+                    blocks: chosen,
+                },
+                text,
+            };
+        }
+    }
+    Summary {
+        source: SummarySource::None,
+        text: String::new(),
+    }
+}
+
+/// Which of `blocks` a summary takes: whole blocks while the words fit in
+/// `budget`, but always up to and including the first paragraph. Comments
+/// and attribute entries are skipped, and a nested section ends it.
+fn choose(blocks: &[BlockRef<'_>], budget: usize) -> Vec<usize> {
+    let mut chosen = Vec::new();
+    let mut words = 0;
+    let mut paragraph = false;
+    for (index, block) in blocks.iter().enumerate() {
+        if is_non_content_block(*block) {
+            continue;
+        }
+        if matches!(block.kind(), BlockKind::Section(_)) {
+            break;
+        }
+        let count = word_count(&text_of(std::slice::from_ref(block)));
+        if paragraph && words + count > budget {
+            break;
+        }
+        words += count;
+        chosen.push(index);
+        paragraph |= matches!(block.kind(), BlockKind::Paragraph(_));
+    }
+    chosen
+}
+
+/// The plain text of `blocks` and everything inside them, paragraph by
+/// paragraph.
+fn text_of(blocks: &[BlockRef<'_>]) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut add = |content: Option<ContentRef<'_>>| {
+        if let Some(content) = content {
+            let text = plain(content);
+            if !text.is_empty() {
+                parts.push(text);
+            }
+        }
+    };
+    for block in blocks {
+        for node in std::iter::once(StructuralRef::Block(*block)).chain(block.descendants()) {
+            match node {
+                StructuralRef::Block(block) => match block.kind() {
+                    BlockKind::Paragraph(paragraph) => add(Some(paragraph.content())),
+                    BlockKind::DelimitedVerse(verse) => add(Some(verse.content())),
+                    _ => {}
+                },
+                StructuralRef::ListItem(item) => add(Some(item.principal())),
+                StructuralRef::DescriptionListTerm(term) => add(Some(term.content())),
+                StructuralRef::DescriptionListDefinition(definition) => {
+                    add(definition.principal());
+                }
+                _ => {}
+            }
+        }
+    }
+    parts.join(" ")
+}
+
+/// Words, as Word Count counts them (S4): whitespace-separated tokens with a
+/// letter or digit.
+fn word_count(text: &str) -> usize {
+    text.split_whitespace()
+        .filter(|token| token.chars().any(char::is_alphanumeric))
+        .count()
+}
+
+#[cfg(test)]
+mod tests;

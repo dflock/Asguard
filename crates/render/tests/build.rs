@@ -587,3 +587,37 @@ fn drafts_are_written_only_when_drafts_are_published() {
     assert_eq!((report.pages, report.drafts), (3, 0));
     assert_eq!(output(&site, "wip.html"), "WIP");
 }
+
+#[test]
+fn unchanged_pages_are_not_rewritten() {
+    let site = site(
+        "unchanged",
+        &[
+            ("site.toml", "title = \"S\"\n"),
+            ("content/a.adoc", "= A\n\nOne.\n"),
+            ("content/b.adoc", "= B\n\nTwo.\n"),
+        ],
+    );
+    run(&site);
+    let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    for page in ["a.html", "b.html"] {
+        fs::File::options()
+            .write(true)
+            .open(site.join("output").join(page))
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+    }
+    fs::write(site.join("content/b.adoc"), "= B\n\nTwo, changed.\n").unwrap();
+    let report = run(&site);
+    assert_eq!(report.pages, 2);
+    let modified = |page: &str| {
+        fs::metadata(site.join("output").join(page))
+            .unwrap()
+            .modified()
+            .unwrap()
+    };
+    assert_eq!(modified("a.html"), old);
+    assert_ne!(modified("b.html"), old);
+    assert!(output(&site, "b.html").contains("Two, changed."));
+}

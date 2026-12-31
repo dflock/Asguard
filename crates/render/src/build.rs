@@ -10,6 +10,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 use acdc_converters_core::document_attribute_text;
@@ -21,6 +22,7 @@ use asguard_core::{
     docinfo::{Docinfo, docinfo},
     includes::SiteIncludes,
     meta::{PageMeta, locate_entry, page_meta},
+    site::{Page, Parsed, SiteModel, StaticFile, index_page},
 };
 use minijinja::{Value, context, value::Serde};
 use rayon::prelude::*;
@@ -41,10 +43,29 @@ pub struct Report {
     pub pages: usize,
     /// Drafts rendered but not written, because `publish_drafts` is off.
     pub drafts: usize,
+    /// The Site Model: every Page that parsed, Drafts included, and the
+    /// Static Files.
+    pub site: SiteModel,
+    /// How long each phase took.
+    pub timings: Timings,
     /// Static Files and theme Assets copied.
     pub copied: usize,
     /// Static Files and theme Assets already up to date.
     pub unchanged: usize,
+}
+
+/// How long a build's phases took, for `asguard build --timings` and
+/// `tools/perf`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Timings {
+    /// The Site Model: discovery, parsing and Indexing.
+    pub site_model: Duration,
+    /// Rendering the Pages into their layouts and writing them.
+    pub render: Duration,
+    /// Copying the Static Files and theme Assets.
+    pub copy: Duration,
+    /// The whole build, including dropping the parsed Documents.
+    pub total: Duration,
 }
 
 /// What templates see as `site`.
@@ -96,6 +117,7 @@ pub const THEME_OUTPUT_DIR: &str = "theme";
 /// Build the site in `site_dir` into its Output Folder.
 #[must_use]
 pub fn build(site: &SiteConfig, site_dir: &Path) -> Report {
+    let started = Instant::now();
     let mut report = Report::default();
     let discovery = match discovery::discover(site, site_dir) {
         Ok(discovery) => discovery,
@@ -147,37 +169,41 @@ pub fn build(site: &SiteConfig, site_dir: &Path) -> Report {
         highlight,
     };
 
-    let rendered: Vec<(Rendered, Vec<Diagnostic>)> = pages
+    let (per_page, kept) = index_pages(&shared, &pages, &mut report.site);
+    report.site.static_files = statics
+        .iter()
+        .map(|(source, output)| StaticFile {
+            source: source.clone(),
+            output: output.clone(),
+        })
+        .collect();
+    report.timings.site_model = started.elapsed();
+
+    let render_started = Instant::now();
+    let rendered: Vec<(Rendered, Vec<Diagnostic>)> = report
+        .site
+        .pages
         .par_iter()
+        .zip(kept.par_iter())
         .map_init(
             || Processor::new(site).map_err(|err| err.to_string()),
-            |processor, (source, output)| match processor {
-                Ok(processor) => render_page(&shared, processor, source, output),
-                Err(err) => (
-                    Rendered::Failed,
-                    vec![Diagnostic::new(
-                        Severity::Error,
-                        "parser-options",
-                        format!("can't configure the converter: {err}"),
-                    )],
-                ),
+            |processor, (page, document)| match processor {
+                Ok(processor) => render_page(&shared, processor, page, document),
+                Err(err) => (Rendered::Failed, vec![processor_error(err)]),
             },
         )
         .collect();
+    report.timings.render = render_started.elapsed();
+    let copy_started = Instant::now();
     let copied: Vec<(Copied, Option<Diagnostic>)> = statics
         .par_iter()
         .map(|(source, output)| copy_static(&shared, source, output))
         .collect();
+    report.timings.copy = copy_started.elapsed();
+    drop(kept);
 
     report.diagnostics.extend(shared.cascade.take_diagnostics());
-    for (rendered, diagnostics) in rendered {
-        match rendered {
-            Rendered::Written => report.pages += 1,
-            Rendered::Draft => report.drafts += 1,
-            Rendered::Failed => {}
-        }
-        report.diagnostics.extend(diagnostics);
-    }
+    add_rendered(&mut report, per_page, rendered);
     for (copy, diagnostic) in copied {
         match copy {
             Copied::Yes => report.copied += 1,
@@ -187,6 +213,7 @@ pub fn build(site: &SiteConfig, site_dir: &Path) -> Report {
         report.diagnostics.extend(diagnostic);
     }
     dedupe(&mut report.diagnostics);
+    report.timings.total = started.elapsed();
     report
 }
 
@@ -320,36 +347,133 @@ enum Rendered {
     Failed,
 }
 
+/// One Page's Site Model entry and kept Document, if it parsed, and its
+/// diagnostics.
+type Indexed = (Option<(Page, Kept)>, Vec<Diagnostic>);
+
+/// What Indexing found for each planned Page: whether it parsed, and its
+/// diagnostics so far.
+type PerPage = Vec<(bool, Vec<Diagnostic>)>;
+
+/// Indexing: parse every Page in parallel and add what the Site Model needs
+/// to `model`. Each Document is kept, in the same order, for rendering.
+fn index_pages(
+    shared: &Shared<'_>,
+    pages: &Planned,
+    model: &mut SiteModel,
+) -> (PerPage, Vec<Kept>) {
+    let indexed: Vec<Indexed> = pages
+        .par_iter()
+        .map_init(
+            || Processor::new(shared.site).map_err(|err| err.to_string()),
+            |processor, (source, output)| match processor {
+                Ok(processor) => index_one(shared, processor, source, output),
+                Err(err) => (None, vec![processor_error(err)]),
+            },
+        )
+        .collect();
+    let mut per_page = Vec::with_capacity(indexed.len());
+    let mut kept = Vec::with_capacity(indexed.len());
+    for (found, diagnostics) in indexed {
+        per_page.push((found.is_some(), diagnostics));
+        if let Some((page, document)) = found {
+            model.pages.push(page);
+            kept.push(document);
+        }
+    }
+    (per_page, kept)
+}
+
+/// Count the renders and add each Page's diagnostics to `report`. Each
+/// Page's render diagnostics follow its Indexing ones, so they stay in path
+/// order. A Page that didn't parse has no render.
+fn add_rendered(
+    report: &mut Report,
+    per_page: PerPage,
+    rendered: Vec<(Rendered, Vec<Diagnostic>)>,
+) {
+    let mut rendered = rendered.into_iter();
+    for (parsed, mut diagnostics) in per_page {
+        if parsed && let Some((outcome, more)) = rendered.next() {
+            match outcome {
+                Rendered::Written => report.pages += 1,
+                Rendered::Draft => report.drafts += 1,
+                Rendered::Failed => {}
+            }
+            diagnostics.extend(more);
+        }
+        report.diagnostics.extend(diagnostics);
+    }
+}
+
+/// A parsed Page, kept from Indexing for rendering.
+struct Kept {
+    text: String,
+    parsed: acdc_parser::ParseResult,
+    tree: IncludeTree,
+    docinfo: Docinfo,
+}
+
+/// The diagnostic when a thread can't set up its parser and converter.
+fn processor_error(err: &str) -> Diagnostic {
+    Diagnostic::new(
+        Severity::Error,
+        "parser-options",
+        format!("can't configure the converter: {err}"),
+    )
+}
+
+/// Parse one Page and index it: its Site Model entry, and the Document and
+/// docinfo rendering needs. `None` when it can't be parsed.
+fn index_one(shared: &Shared<'_>, processor: &Processor, source: &Path, output: &Path) -> Indexed {
+    let path = shared.content_dir.join(source);
+    let mut diagnostics = Vec::new();
+    let Some((text, parsed, tree)) = parse_page(shared, processor, &path, &mut diagnostics) else {
+        return (None, diagnostics);
+    };
+    diagnostics.extend(found::diagnostics(&parsed, &tree));
+    let doc = parsed.document();
+    let (meta, problems) = page_meta(doc, &path, &text, shared.site);
+    diagnostics.extend(problems);
+    let (docinfo, problems) = docinfo(doc, &path, &text, shared.site_dir);
+    diagnostics.extend(problems);
+    if let Some(diagnostic) = style_mismatch(shared.highlight.as_ref(), &parsed, &path, &text) {
+        diagnostics.push(diagnostic);
+    }
+    let page = index_page(Parsed {
+        source,
+        output,
+        parsed: &parsed,
+        tree: &tree,
+        meta,
+    });
+    let kept = Kept {
+        text,
+        parsed,
+        tree,
+        docinfo,
+    };
+    (Some((page, kept)), diagnostics)
+}
+
 /// Render one Page into its layout and write it. A Draft goes through every
 /// step, so its problems are reported, but it's written only when
 /// `publish_drafts` is on (the `draft` Profile).
 fn render_page(
     shared: &Shared<'_>,
     processor: &Processor,
-    source: &Path,
-    output: &Path,
+    page: &Page,
+    kept: &Kept,
 ) -> (Rendered, Vec<Diagnostic>) {
-    let page = shared.content_dir.join(source);
+    let path = shared.content_dir.join(&page.source);
     let mut diagnostics = Vec::new();
-    let Some((text, parsed, tree)) = parse_page(shared, processor, &page, &mut diagnostics) else {
-        return (Rendered::Failed, diagnostics);
-    };
-    diagnostics.extend(found::diagnostics(&parsed, &tree));
-    let doc = parsed.document();
-    let (meta, problems) = page_meta(doc, &page, &text, shared.site);
-    diagnostics.extend(problems);
-    let (docinfo, problems) = docinfo(doc, &page, &text, shared.site_dir);
-    diagnostics.extend(problems);
-    if let Some(diagnostic) = style_mismatch(shared.highlight.as_ref(), &parsed, &page, &text) {
-        diagnostics.push(diagnostic);
-    }
-    let html = match processor.render(&parsed) {
+    let html = match processor.render(&kept.parsed) {
         Ok(rendered) => {
             diagnostics.extend(
                 rendered
                     .warnings
                     .iter()
-                    .map(|warning| Diagnostic::from_converter_warning(warning, &tree)),
+                    .map(|warning| Diagnostic::from_converter_warning(warning, &kept.tree)),
             );
             rendered.html
         }
@@ -360,23 +484,23 @@ fn render_page(
                     "render-error",
                     format!("can't convert this Page to HTML: {err}"),
                 ),
-                &page,
+                &path,
             ));
             return (Rendered::Failed, diagnostics);
         }
     };
 
-    let (layout, template) = layout(shared, &meta, &page, &text, &mut diagnostics);
+    let (layout, template) = layout(shared, &page.meta, &path, &kept.text, &mut diagnostics);
     let view = PageView {
-        meta: &meta,
-        source: slash_path(source),
-        url: format!("/{}", slash_path(output)),
+        meta: &page.meta,
+        source: slash_path(&page.source),
+        url: format!("/{}", slash_path(&page.output)),
     };
     let html = match template {
         Some(template) => {
             match shared.layouts.render(
                 &template,
-                page_context(shared, &view, html, &docinfo, &layout),
+                page_context(shared, &view, html, &kept.docinfo, &layout),
             ) {
                 Ok(html) => html,
                 Err(err) => {
@@ -387,10 +511,10 @@ fn render_page(
         }
         None => return (Rendered::Failed, diagnostics),
     };
-    if meta.draft && !shared.site.publish_drafts {
+    if page.meta.draft && !shared.site.publish_drafts {
         return (Rendered::Draft, diagnostics);
     }
-    let path = shared.output_dir.join(output);
+    let path = shared.output_dir.join(&page.output);
     match write(&path, html.as_bytes()) {
         Ok(()) => (Rendered::Written, diagnostics),
         Err(err) => {
@@ -629,7 +753,17 @@ fn copy_static(shared: &Shared<'_>, from: &Path, output: &Path) -> (Copied, Opti
     }
 }
 
+/// Write `contents` to `path`, unless it already holds exactly that.
+/// Comparing is cheaper than rewriting: on btrfs, closing a file that was
+/// truncated starts its writeback, so rebuilding the 17,100-Page corpus onto
+/// a spinning disk took 60 s with every Page rewritten and 4.6 s without
+/// (`tools/perf`). Unchanged Pages also keep their mtimes, for deploys.
 fn write(path: &Path, contents: &[u8]) -> io::Result<()> {
+    if fs::metadata(path).is_ok_and(|existing| existing.len() == contents.len() as u64)
+        && fs::read(path).is_ok_and(|existing| existing == contents)
+    {
+        return Ok(());
+    }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }

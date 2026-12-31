@@ -2,7 +2,7 @@
 
 **Milestone:** M1 · **Depends on:** none · **Plan:** §0 Content migration
 
-**Status:** implemented (2026-12-31) in `tools/migrate-pelican/` and run on the site's `asguard` branch, in the worktree `~/Projects/duncanlock.net-asguard`. Not committed there yet.
+**Status:** implemented (2026-12-31) in `tools/migrate-pelican/` and run on the site's `asguard` branch, in the worktree `~/Projects/duncanlock.net-asguard`, committed there as `d36805d`.
 
 ## Why
 

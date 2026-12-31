@@ -1,0 +1,25 @@
+# The sites `perf.py` builds. Paths are relative to the Asguard repository.
+#
+# A site comes from a commit of a git repository (`repo` and `commit`),
+# extracted with `git archive`, so its content can't drift under the
+# baseline. Or it's a folder used as the Content Folder (`content`), with
+# `site_toml` written next to it. Changing a site means saving a new
+# baseline.
+
+[sites.site]
+description = "duncanlock.net, converted by #11"
+repo = "../duncanlock.net"
+commit = "d36805db077dadc6eab539602e7633ca55272473"
+runs = 10
+
+[sites.corpus]
+description = "the spike corpus: the old Pelican content, copied about 100 times"
+content = "spike/corpus"
+# Rebuild a missing corpus with this, from the repository root.
+make = "cargo run --release --manifest-path spike/Cargo.toml -- make-corpus refs/content spike/corpus 100"
+site_toml = '''
+title = "Spike corpus"
+# Only the copies: the other folders are left over from spike runs.
+ignore = ["*.py", "stats", "/site-timing", "/verify*"]
+'''
+runs = 5

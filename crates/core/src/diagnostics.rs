@@ -15,6 +15,7 @@ use std::{
 
 use acdc_parser::{
     DiagnosticSeverity, IncludeSourceErrorKind, ParseResult, SourceLocation, Warning, WarningKind,
+    ast::LocationRef,
 };
 use miette::{GraphicalReportHandler, GraphicalTheme, LabeledSpan, NamedSource, SourceSpan};
 use serde::{Deserialize, Serialize};
@@ -79,7 +80,7 @@ impl FromStr for FailureLevel {
 
 /// A place in a file. Line and column are 1-based; the column counts
 /// characters.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Place {
     /// The file.
     pub file: PathBuf,
@@ -336,6 +337,40 @@ impl IncludeTree {
         let page = normalize(page);
         let files = fs::read_to_string(&page).map_or_default(|text| vec![(page.clone(), text)]);
         Self { page, files }
+    }
+
+    /// Where an acdc node starts: its file, line and column, and where that
+    /// file was included from, innermost first.
+    #[must_use]
+    pub fn place(&self, location: LocationRef<'_>) -> (Place, Vec<Place>) {
+        let start = location.start();
+        let chain: Vec<String> = start
+            .include_chain()
+            .map_or_else(Vec::new, |chain| chain.map(str::to_owned).collect());
+        let mut file = self.page.clone();
+        for target in &chain {
+            let dir = file.parent().map_or_default(Path::to_owned);
+            file = normalize(&dir.join(target));
+        }
+        let included_from = if chain.is_empty() {
+            Vec::new()
+        } else {
+            include_sites(&self.page, &chain)
+        };
+        let place = Place {
+            file,
+            line: Some(start.line()),
+            column: Some(start.column()),
+        };
+        (place, included_from)
+    }
+
+    /// The files the Page included, in the order they were first read.
+    pub fn includes(&self) -> impl Iterator<Item = &Path> {
+        self.files
+            .iter()
+            .map(|(file, _)| file.as_path())
+            .filter(|file| *file != self.page)
     }
 
     /// Where `file` was included from, innermost first, up to the Page.
