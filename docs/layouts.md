@@ -1,21 +1,25 @@
 # Layouts and `asguard build`
 
-`asguard build` renders every Page and writes it into the Output Folder (`output` in `site.toml`, default `output/`). acdc converts the Page to HTML in embedded mode, with no `<html>`, `<head>` or title. The Page's layout, a MiniJinja template, then wraps that HTML. The build also copies the Static Files into the Output Folder.
+`asguard build` renders every Page and writes it into the Output Folder (`output` in `site.toml`, default `output/`). acdc converts the Page to HTML in embedded mode, with no `<html>`, `<head>` or title. `html_variant` in `site.toml` chooses Asciidoctor's HTML (`standard`, the default) or semantic HTML5 (`semantic`, like Asciidoctor's `html5s` backend). The Page's layout, a MiniJinja template, then wraps that HTML. The build also copies the Static Files, and the Theme's Assets, into the Output Folder.
 
 Until URLs are computed (#13), each file keeps its Content Folder path. `posts/tech/foo.adoc` is written to `output/posts/tech/foo.html`, and `images/logo.svg` is copied to `output/images/logo.svg`. If two files would be written to one path, such as `pages/cv.adoc` and `pages/cv.html`, that's an `output-collision` error, and only the Page is written. A Static File is copied again only when its size or modification time has changed. The copy gets the source's modification time. Asguard never deletes anything in the Output Folder.
+
+A Theme's Assets are the files in its `static/` folder, such as CSS, fonts, scripts and images. They're copied unchanged to `theme/` in the Output Folder, so `themes/blueprint/static/css/main.css` is served at `/theme/css/main.css`, as in Pelican. There's no bundling or fingerprinting. A Page or Static File with the same output path replaces the Theme's Asset, so a site can replace one Asset without changing its Theme. Symlinks in `static/` follow the Content Folder's rules: one to a file inside the Site Directory is copied, and others are skipped with a `theme-symlink` warning.
 
 Pages render in parallel. The diagnostics come out in path order, so two builds of the same site report the same thing.
 
 ## Choosing a layout
 
-A Page names its layout with `:page-layout:`, for example `:page-layout: review`. Without one, it gets the `page` layout. Layout `review` is the template `review.html` or, if there's none, `review.html.j2`. That way a Pelican theme's file names work as they are.
+A Page names its layout with `:page-layout:`, for example `:page-layout: review`. Without one, it gets the `page` layout. Layout `review` is the template `review.html.jinja`, `review.html` or `review.jinja`, tried in that order. A theme can use whichever its author's editor likes, and a Pelican theme's file names work as they are. A folder should have only one of them: when it has more, the first is used, with a `duplicate-layout` warning.
 
-Asguard looks for templates in these folders, in order, and the first folder with either file wins:
+Asguard looks for templates in these folders, in order, and the first folder with any of them wins, whatever its ending:
 
 1. The site's `templates/` folder, in the Site Directory.
 2. The Theme's `templates/` folder, when `site.toml` sets `theme`.
 
-`extends`, `include` and `import` find templates in the same order. So a site can replace one of its Theme's templates, such as `base.html.j2`, without copying the rest.
+So a site's `review.jinja` replaces its Theme's `review.html.jinja`. `extends`, `include` and `import` name the exact file, such as `{% extends "base.html.jinja" %}`, and look for it in the same folders. So a site can replace one of its Theme's templates without copying the rest, but it must use that template's exact name: a site's `base.jinja` doesn't replace the Theme's `base.html.jinja`.
+
+The Theme folder must be inside the Site Directory, so a clone of the site builds on its own. Templates are read only from inside the Site Directory. A Theme folder, `templates/` folder or template that leads outside it through a symlink isn't read: for the Theme folder that's a config error, and for a template it's a `layout-error`. Copy a Theme into the site rather than linking to it.
 
 When neither folder has a `page` layout, Asguard uses a minimal one of its own. It gives a valid HTML page with the title, description, highlight stylesheet, docinfo and content. A `:page-layout:` that names no template is an `unknown-layout` error, and the Page gets `page` instead. A template that doesn't compile or that fails is a `layout-error`, located at the template's line. The Page isn't written, and the error is reported once, however many Pages use the template.
 
@@ -32,18 +36,45 @@ When neither folder has a `page` layout, Asguard uses a minimal one of its own. 
 | `page.attributes` | Every `page-*` attribute without the prefix: `:page-venue:` is `page.attributes.venue` |
 | `page.source` | The Page's path in the Content Folder, such as `posts/tech/foo.adoc` |
 | `page.url` | The Page's URL, root-relative, such as `/posts/tech/foo.html` |
-| `site.title`, `site.url` | From `site.toml`. `site.url` is none without `url` |
+| `site.title`, `site.url`, `site.author` | From `site.toml`. `site.url` and `site.author` are none when unset |
+| `site.extra` | The `[extra]` table from `site.toml`: the Theme's own settings (below) |
+| `site.build_date` | When the build started, as RFC 3339 text in the site's time zone, for a copyright year |
 | `site.highlight_css` | The highlight stylesheet's URL, `/acdc-highlight.css`, or none |
 | `docinfo.head`, `docinfo.header`, `docinfo.footer` | The Page's docinfo (below) |
 | `layout` | The layout's name, such as `review`, for a `<body class>` |
 
 #25 adds date objects, Listings and the rest of the Site Model.
 
-Templates use `trim_blocks` and `lstrip_blocks`, as Pelican does. Missing values are lenient, as in Jinja2: an undefined value prints as nothing. A value that's none, such as a missing `page.description`, prints as nothing too.
+Templates use `trim_blocks` and `lstrip_blocks`, as Pelican does. Missing values are chainable: an undefined value prints as nothing, and so does a key inside one, so `site.extra.twitter.card` works when the site has no `twitter` table. Calling a method on an undefined value is still an error. A value that's none, such as a missing `page.description`, prints as nothing too. To give it a fallback, use `|d("fallback", true)`, because `d` alone replaces only undefined values.
+
+### Theme settings
+
+A Theme reads its own settings from `site.extra`, which is the `[extra]` table in `site.toml`. Asguard itself doesn't read it. Values can be text, numbers, booleans, lists and tables. They're escaped like any other value, so a template uses `|safe` where it expects HTML, such as a colophon. A Profile's `[extra]` replaces the same top-level keys, so `[profiles.publish.extra]` can add feed links to published builds only.
+
+```toml
+[extra]
+site_title = "Ann's site"
+twitter = { card = true, username = "ann" }
+
+[extra.links]
+social = [{ label = "Mastodon", icon = "mastodon", url = "https://example.social/@ann" }]
+```
+
+### Filters
+
+Besides MiniJinja's built-in filters, Asguard has a few generic ones. Anything only one Theme needs, such as star ratings, belongs in that Theme's macros.
+
+| Filter | Does |
+|---|---|
+| `date(format)` | Formats a date with strftime specifiers: `{{ page.pubdate\|date("%a %-d %B, %Y") }}` gives `Wed 21 September, 2022`. It takes the RFC 3339 dates templates get, and any date a header can hold, such as a raw `page.attributes.gigdate`. The date is shown in the site's time zone. A missing date gives nothing, and text that isn't a date is an error |
+| `ordinal` | The English suffix for a number: `{{ 21\|ordinal }}` gives `st`. Text that's a number works too, so `{{ page.pubdate\|date("%-d")\|ordinal }}` does |
+| `absolute_url` | Puts the site's `url` in front of a root-relative URL, for Open Graph and other metadata: `{{ page.url\|absolute_url }}`. Without a site `url`, or for a URL with a scheme, the URL stays as it is |
+| `escape`, `e` | Escapes `&`, `<`, `>`, `"` and `'`, as every value is escaped (below) |
+| `tojson` | MiniJinja's: a value as JSON, safe inside `<script>`, for JSON-LD |
 
 ### Escaping
 
-`.html` and `.html.j2` templates escape every value for HTML: `&`, `<`, `>`, `"` and `'`. `content` and the docinfo parts aren't escaped, because they're HTML already. A title such as `Fish & Chips` is plain text, so it's written as `Fish &amp; Chips`. Other file types, such as `.txt` or `.xml.j2`, follow MiniJinja's rules: `.xml` is escaped, and the rest isn't.
+`.html.jinja`, `.html` and `.jinja` templates escape every value for HTML: `&`, `<`, `>`, `"` and `'`. Unlike MiniJinja's own escaping, `/` is left alone, so URLs in attributes stay readable. `content` and the docinfo parts aren't escaped, because they're HTML already. A title such as `Fish & Chips` is plain text, so it's written as `Fish &amp; Chips`. A template with its own type before `.jinja`, such as `feed.xml.jinja` or `robots.txt.jinja`, follows MiniJinja's rules: `.html` and `.xml` are escaped, and the rest isn't.
 
 ## Docinfo
 

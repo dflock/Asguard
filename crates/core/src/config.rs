@@ -63,8 +63,21 @@ pub const RESERVED_ATTRIBUTES: &[&str] = &[
     "skip-front-matter",
 ];
 
+/// The HTML acdc writes for Pages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HtmlVariant {
+    /// Asciidoctor's HTML, with `<div>` wrappers, so Asciidoctor stylesheets
+    /// work.
+    #[default]
+    Standard,
+    /// Semantic HTML5 (`<section>`, `<aside>`, `<figure>`), like Asciidoctor's
+    /// `html5s` backend.
+    Semantic,
+}
+
 /// A site's settings after the requested Profiles are applied.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SiteConfig {
     /// The Profiles applied, in the order given. They are part of every
     /// Page's build key.
@@ -109,6 +122,8 @@ pub struct SiteConfig {
     pub max_total_include_bytes: u64,
     /// When diagnostics make the build fail. `--failure-level` overrides it.
     pub failure_level: FailureLevel,
+    /// Which HTML acdc writes for Pages.
+    pub html_variant: HtmlVariant,
     /// Site attributes from the base `[attributes]` table. Documents can
     /// override them.
     pub attributes: BTreeMap<String, Attribute>,
@@ -119,6 +134,11 @@ pub struct SiteConfig {
     /// layers, and documents can override them.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub soft_attributes: BTreeMap<String, Attribute>,
+    /// The `[extra]` table: free-form settings for layouts, which see it as
+    /// `site.extra`. Asguard doesn't read it. A Profile's `[extra]` replaces
+    /// the same top-level keys.
+    #[serde(skip_serializing_if = "toml::Table::is_empty")]
+    pub extra: toml::Table,
 }
 
 impl SiteConfig {
@@ -264,8 +284,11 @@ struct Layer {
     sitemap: Option<Toggle>,
     includes: Option<Includes>,
     failure_level: Option<FailureLevel>,
+    html_variant: Option<HtmlVariant>,
     #[serde(default)]
     attributes: BTreeMap<Spanned<String>, RawAttribute>,
+    #[serde(default)]
+    extra: toml::Table,
     /// Only allowed in the base layer.
     profiles: Option<Spanned<BTreeMap<Spanned<String>, Layer>>>,
 }
@@ -426,9 +449,11 @@ fn parse_in(
             .max_total_include_bytes
             .unwrap_or(DEFAULT_MAX_TOTAL_INCLUDE_BYTES),
         failure_level: resolved.failure_level.unwrap_or_default(),
+        html_variant: resolved.html_variant.unwrap_or_default(),
         attributes: resolved.attributes,
         locked_attributes: resolved.locked_attributes,
         soft_attributes: BTreeMap::new(),
+        extra: resolved.extra,
     })
 }
 
@@ -482,8 +507,10 @@ struct Resolved {
     sitemap: Option<Spanned<bool>>,
     max_total_include_bytes: Option<u64>,
     failure_level: Option<FailureLevel>,
+    html_variant: Option<HtmlVariant>,
     attributes: BTreeMap<String, Attribute>,
     locked_attributes: BTreeMap<String, Attribute>,
+    extra: toml::Table,
 }
 
 impl Resolved {
@@ -508,6 +535,7 @@ impl Resolved {
     }
 
     fn apply_settings(&mut self, layer: Layer) {
+        self.extra.extend(layer.extra);
         if layer.title.is_some() {
             self.title = layer.title;
         }
@@ -549,6 +577,9 @@ impl Resolved {
         }
         if layer.failure_level.is_some() {
             self.failure_level = layer.failure_level;
+        }
+        if layer.html_variant.is_some() {
+            self.html_variant = layer.html_variant;
         }
         if let Some(bytes) = layer.includes.and_then(|includes| includes.max_total_bytes) {
             self.max_total_include_bytes = Some(bytes);
@@ -713,12 +744,24 @@ fn output_folder(
     Ok(dir)
 }
 
-/// The Theme folder, checked to exist when `site_dir` is given.
+/// The Theme folder. When `site_dir` is given, it must exist, and stay inside
+/// the site directory once symlinks are followed.
 fn theme_folder(theme: &Spanned<String>, site_dir: Option<&Path>) -> Result<PathBuf, String> {
     let dir = folder_inside(theme.get_ref(), "theme")?;
-    match site_dir {
-        Some(site_dir) if !site_dir.join(&dir).is_dir() => Err(format!(
+    let Some(site_dir) = site_dir else {
+        return Ok(dir);
+    };
+    if !site_dir.join(&dir).is_dir() {
+        return Err(format!(
             "the theme folder `{}` doesn't exist",
+            dir.display()
+        ));
+    }
+    let real = site_dir.join(&dir).canonicalize();
+    let root = site_dir.canonicalize();
+    match (real, root) {
+        (Ok(real), Ok(root)) if !real.starts_with(&root) => Err(format!(
+            "the theme folder `{}` leads outside the site directory through a symlink; copy the theme into the site instead",
             dir.display()
         )),
         _ => Ok(dir),

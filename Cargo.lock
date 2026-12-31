@@ -191,9 +191,12 @@ dependencies = [
  "acdc-converters-html",
  "acdc-parser",
  "asguard-core",
+ "jiff",
  "minijinja",
  "rayon",
  "serde",
+ "serde_json",
+ "toml",
 ]
 
 [[package]]

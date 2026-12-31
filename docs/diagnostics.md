@@ -50,6 +50,8 @@ The default, `--log-format human`, shows each diagnostic with its file, line and
 | `parse-error` | Any other parse failure |
 | `content-unreadable` | Part of the Content Folder couldn't be read |
 | `content-symlink` | A symlink in the Content Folder was skipped: it points outside the Site Directory or to a folder |
+| `theme-unreadable` | Part of the Theme's `static/` folder couldn't be read |
+| `theme-symlink` | A symlink in the Theme's `static/` folder was skipped: it points outside the Site Directory or to a folder |
 | `unused-pattern` | An `ignore`, `static` or `partials` pattern matches nothing |
 | `unknown-kind` | `asguard files --kind` names a kind that doesn't exist |
 | `cli-attribute` | An `-a` value is malformed or names one of Asguard's own attributes |
@@ -68,6 +70,7 @@ The default, `--log-format human`, shows each diagnostic with its file, line and
 | `unknown-layout` | `:page-layout:` names a layout that doesn't exist; the Page gets `page` |
 | `layout-error` | A layout template doesn't compile or fails; the Page isn't written. Reported once per problem, at the template's line |
 | `layout-unreadable` | A template folder couldn't be searched |
+| `duplicate-layout` | One template folder has more than one file for a layout, such as `review.html` and `review.html.jinja`; the first of `.html.jinja`, `.html` and `.jinja` is used |
 | `docinfo-value` | `:docinfo:` has a value that isn't one of Asciidoctor's; it's ignored |
 | `docinfo-subs` | `:docinfosubs:` names a substitution other than `attributes`; it's ignored |
 | `docinfo-outside` | A docinfo file is a symlink to a file outside the Site Directory, so it isn't read |

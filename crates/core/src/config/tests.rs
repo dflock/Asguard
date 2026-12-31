@@ -337,3 +337,33 @@ fn theme_is_a_folder_inside_the_site_directory() {
         "{err}"
     );
 }
+
+#[test]
+fn extra_is_free_form_and_profiles_replace_its_keys() {
+    let source = r#"
+title = "S"
+
+[extra]
+description = "Blog & recipes"
+copyright_from = 1998
+twitter_card = true
+site_links = [{ label = "Home", icon = "home", url = "/" }]
+
+[profiles.publish.extra]
+twitter_card = false
+analytics = "G-1"
+"#;
+    let base = config(source, &[]).unwrap();
+    assert_eq!(base.extra["description"].as_str(), Some("Blog & recipes"));
+    assert_eq!(base.extra["copyright_from"].as_integer(), Some(1998));
+    assert_eq!(base.extra["site_links"][0]["icon"].as_str(), Some("home"));
+    assert!(!base.extra.contains_key("analytics"));
+
+    let publish = config(source, &["publish"]).unwrap();
+    assert_eq!(publish.extra["twitter_card"].as_bool(), Some(false));
+    assert_eq!(publish.extra["analytics"].as_str(), Some("G-1"));
+    assert_eq!(
+        publish.extra["description"].as_str(),
+        Some("Blog & recipes")
+    );
+}

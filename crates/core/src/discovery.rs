@@ -252,7 +252,7 @@ pub fn discover(site: &SiteConfig, site_dir: &Path) -> io::Result<Discovery> {
         let name = entry.file_name().to_string_lossy().into_owned();
 
         let is_folder = if entry.path_is_symlink() {
-            if let Some(problem) = symlink_problem(entry.path(), &site_root) {
+            if let Some(problem) = symlink_problem(entry.path(), &site_root, "content-symlink") {
                 discovery.diagnostics.push(problem);
                 continue;
             }
@@ -343,6 +343,69 @@ fn is_private_docinfo(name: &str) -> bool {
     })
 }
 
+/// The folder in a Theme that holds its Assets.
+pub const THEME_ASSETS_DIR: &str = "static";
+
+/// A Theme's Assets: every file in its `static/` folder, as paths from that
+/// folder, sorted. The build copies them to `theme/` in the Output Folder.
+///
+/// Symlinks follow the Content Folder's rules: one to a file inside the Site
+/// Directory is the file, and others are skipped with a `theme-symlink`
+/// warning. A theme without `static/` has no Assets.
+///
+/// # Errors
+///
+/// Returns the I/O error when the Site Directory can't be resolved.
+pub fn theme_assets(
+    site: &SiteConfig,
+    site_dir: &Path,
+) -> io::Result<(Vec<PathBuf>, Vec<Diagnostic>)> {
+    let mut assets = Vec::new();
+    let mut diagnostics = Vec::new();
+    let Some(theme) = &site.theme else {
+        return Ok((assets, diagnostics));
+    };
+    let folder = site_dir.join(theme).join(THEME_ASSETS_DIR);
+    if !folder.is_dir() {
+        return Ok((assets, diagnostics));
+    }
+    let site_root = site_dir.canonicalize()?;
+    if folder.is_symlink()
+        && let Some(problem) = symlink_problem(&folder, &site_root, "theme-symlink")
+    {
+        diagnostics.push(problem);
+        return Ok((assets, diagnostics));
+    }
+    for entry in WalkDir::new(&folder)
+        .follow_links(false)
+        .sort_by_file_name()
+        .min_depth(1)
+    {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(err) => {
+                let mut diagnostic = unreadable(&err);
+                "theme-unreadable".clone_into(&mut diagnostic.code);
+                diagnostic.message = format!("can't read part of the Theme's Assets: {err}");
+                diagnostics.push(diagnostic);
+                continue;
+            }
+        };
+        if entry.path_is_symlink() {
+            if let Some(problem) = symlink_problem(entry.path(), &site_root, "theme-symlink") {
+                diagnostics.push(problem);
+                continue;
+            }
+        } else if !entry.file_type().is_file() {
+            continue;
+        }
+        if let Ok(relative) = entry.path().strip_prefix(&folder) {
+            assets.push(relative.to_path_buf());
+        }
+    }
+    Ok((assets, diagnostics))
+}
+
 fn unreadable(err: &walkdir::Error) -> Diagnostic {
     let mut diagnostic = Diagnostic::new(
         Severity::Error,
@@ -359,13 +422,8 @@ fn unreadable(err: &walkdir::Error) -> Diagnostic {
 
 /// Why the symlink at `path` is skipped, unless it points to a file inside
 /// the Site Directory.
-fn symlink_problem(path: &Path, site_root: &Path) -> Option<Diagnostic> {
-    let warning = |message: String| {
-        at(
-            Diagnostic::new(Severity::Warning, "content-symlink", message),
-            path,
-        )
-    };
+fn symlink_problem(path: &Path, site_root: &Path, code: &str) -> Option<Diagnostic> {
+    let warning = |message: String| at(Diagnostic::new(Severity::Warning, code, message), path);
     match symlink_target(path, site_root) {
         Err(message) => Some(warning(message)),
         Ok(metadata) if metadata.is_dir() => Some(

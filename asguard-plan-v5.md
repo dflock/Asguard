@@ -90,7 +90,7 @@ A throwaway script in `tools/migrate-pelican/` rewrites the content on a branch 
 ### Profiles, theme and preview
 
 - **Profiles** set attributes *and* override `site.toml` settings. `publish` sets the `https` site URL and turns on Feeds and the sitemap. Profiles combine (`--profile publish,draft`), and there is no separate "environment" concept.
-- **Theme:** the first theme is a MiniJinja port of `blueprint`, kept with the site. The embedded default theme comes after v1.
+- **Theme:** the first theme is a MiniJinja port of `blueprint`, kept with the site. A Theme folder must be inside the Site Directory, also once symlinks are followed, so the site builds from one clone. Until the cutover the port is done in `themes/blueprint/` in this repository (#10). Its own settings are the free-form `[extra]` table in `site.toml` (`site.extra`), and its Assets are copied to `output/theme/`. Its CSS needs `html_variant = "semantic"` (html5s markup). The embedded default theme comes after v1.
 - **Dropped or deferred:** Typogrify is dropped. The icon sprite sheet is committed as a theme Asset. Theme assets are copied unchanged, with no bundling or fingerprinting in v1.
 - **Preview:** `asguard serve` while writing. The local Apache vhost (`duncanlock.test`) checks the generated `.htaccess` block before cutover.
 

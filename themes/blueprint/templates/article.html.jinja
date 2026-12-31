@@ -1,0 +1,115 @@
+{% extends "base.html.jinja" %}
+{# A blog post. Partials show the Page as `post`, so listings can show each
+   of their Pages with the same partials. #}
+{% set post = page %}
+{% block pageschema %}{{ page.attributes.schema|d(site.extra.page_schema, true)|d("WebPage", true) }}{% endblock %}
+{% block metaimage %}{{ page.attributes.thumbnail|d("/images/favicon-128x128.png") }}{% endblock %}
+{% block title %}{{ page.title }} &middot; {{ site.title }}{% endblock %}
+{% block description %}{{ page.description }}{% endblock %}
+{% block article_metadata %}
+    {% from "macros.html.jinja" import authors %}
+    <meta name="date" content="{{ page.pubdate }}" />
+    <script type="application/ld+json">
+    {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    "headline": {{ (page.title ~ " · " ~ site.title)|tojson }},
+    "url": {{ page.url|absolute_url|tojson }},
+    "description": {{ page.description|d("", true)|tojson }},
+    "author": {
+        "@type": "Person",
+        "name": {{ authors(page)|string|tojson }},
+        "email": {{ (page.authors|first).email|d(site.extra.author_email, true)|d("", true)|tojson }},
+        "url": {{ "/"|absolute_url|tojson }}
+    },
+    "copyrightHolder": {{ authors(page)|string|tojson }},
+    "copyrightYear": {{ page.pubdate|date("%Y")|d("", true)|tojson }},
+    "copyrightNotice": {{ ("© Copyright " ~ page.pubdate|date("%Y") ~ " " ~ authors(page))|tojson }},
+    "image": {{ page.attributes.thumbnail|d("/images/favicon-128x128.png")|absolute_url|tojson }},
+    "datePublished": {{ page.pubdate|d("", true)|tojson }},
+    "dateCreated": {{ page.draftdate|d(page.pubdate, true)|d("", true)|tojson }},
+    "dateModified": {{ page.revdate|d(page.pubdate, true)|d("", true)|tojson }}
+    }
+    </script>
+{% endblock %}
+{% block dublin_core_metadata %}
+    {% from "macros.html.jinja" import authors %}
+    <link rel="schema.DC" href="http://purl.org/dc/elements/1.1/" />
+    <link rel="schema.DCTERMS" href="http://purl.org/dc/terms/" />
+    <meta name="DC.title" lang="en" content="{{ page.title }}" />
+    <meta name="DC.creator" content="{{ authors(page) }}" />
+    <meta name="DCTERMS.issued"
+          scheme="DCTERMS.W3CDTF"
+          content="{{ page.pubdate }}" />
+    {% if page.revdate %}
+        <meta name="DCTERMS.modified"
+              content="{{ page.revdate }}" />
+    {% endif %}
+    <meta name="DC.identifier"
+          scheme="DCTERMS.URI"
+          content="{{ page.url|absolute_url }}" />
+    <meta name="DCTERMS.abstract"
+          content="{{ page.description }}" />
+    <meta name="DC.format" scheme="DCTERMS.IMT" content="text/html" />
+    <meta name="DC.type" scheme="DCTERMS.DCMIType" content="Text" />
+{% endblock %}
+{% block twittercard %}
+    {% if page.attributes.thumbnail %}
+        <meta name="twitter:card" content="summary_large_image">
+        <meta name="twitter:image" content="{{ page.attributes.thumbnail|absolute_url }}">
+    {% else %}
+        <meta name="twitter:card" content="summary">
+        <meta name="twitter:image"
+              content="{{ "/images/favicon-128x128.png"|absolute_url }}">
+    {% endif %}
+    <meta name="twitter:site" content="@{{ site.extra.twitter.username }}">
+    <meta name="twitter:title" content="{{ page.title }}">
+    <meta name="twitter:description"
+          content="{{ page.description }}">
+    <meta name="twitter:creator" content="@{{ site.extra.twitter.username }}">
+    <meta name="twitter:domain" content="{{ site.extra.domain }}">
+{% endblock %}
+{% block opengraph %}
+    {% if page.attributes.thumbnail %}
+        <meta property="og:image" content="{{ page.attributes.thumbnail|absolute_url }}" />
+    {% else %}
+        <meta property="og:image"
+              content="{{ "/images/favicon-128x128.png"|absolute_url }}" />
+    {% endif %}
+    <meta property="og:site_name" content="{{ site.title }}" />
+    <meta property="og:title" content="{{ page.title }}" />
+    <meta property="og:type" content="article" />
+    <meta property="og:description"
+          content="{{ page.description }}" />
+    <meta property="og:url" content="{{ page.url|absolute_url }}" />
+{% endblock %}
+{% block extrahead %}
+    {% if page.attributes.extra_css %}<style>{{ page.attributes.extra_css|safe }}</style>{% endif %}
+{% endblock %}
+{% block content %}
+    <article>
+        <div class="title">
+            <div class="content-title">
+                <h1 itemprop="name headline">{{ page.title }}</h1>
+            </div>
+        </div>
+        <div class="main">
+            <div class="article-sidebar">
+                {% include "article-sidebar.html.jinja" %}
+                {% include "article-sidebar-series.html.jinja" %}
+                {% include "article-sidebar-toc.html.jinja" %}
+            </div>
+            <section class="article-content" itemprop="text articleBody">
+                {{ content }}
+                <hr />
+                {% include "related-posts.html.jinja" %}
+                {% if site.extra.disqus_sitename %}
+                    <div>
+                        <h3 id="article-comments-section">Comments</h3>
+                        {% include 'disqus.html.jinja' %}
+                    </div>
+                {% endif %}
+            </section>
+        </div>
+    </article>
+{% endblock %}

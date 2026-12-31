@@ -39,9 +39,9 @@ pub struct Report {
     pub diagnostics: Vec<Diagnostic>,
     /// Pages written.
     pub pages: usize,
-    /// Static Files copied.
+    /// Static Files and theme Assets copied.
     pub copied: usize,
-    /// Static Files already up to date.
+    /// Static Files and theme Assets already up to date.
     pub unchanged: usize,
 }
 
@@ -50,8 +50,14 @@ pub struct Report {
 struct SiteView<'a> {
     title: &'a str,
     url: Option<&'a str>,
+    /// The site's `author`.
+    author: Option<&'a str>,
     /// The highlight stylesheet's URL, when there is one.
     highlight_css: Option<String>,
+    /// When the build started, in the site time zone, as RFC 3339 text.
+    build_date: String,
+    /// The `[extra]` table from `site.toml`.
+    extra: &'a toml::Table,
 }
 
 /// What templates see as `page`: the header metadata and where the Page is.
@@ -80,6 +86,10 @@ struct Shared<'a> {
     site_view: Value,
     highlight: Option<HighlightCss>,
 }
+
+/// The folder in the Output Folder that a Theme's Assets are copied to, so
+/// a theme links `/theme/css/main.css`, as in Pelican.
+pub const THEME_OUTPUT_DIR: &str = "theme";
 
 /// Build the site in `site_dir` into its Output Folder.
 #[must_use]
@@ -111,21 +121,26 @@ pub fn build(site: &SiteConfig, site_dir: &Path) -> Report {
         }
     };
     let output_dir = site_dir.join(&site.output);
-    let (pages, statics) = plan(&discovery, &mut report.diagnostics);
+    let assets = theme_assets(site, site_dir, &mut report.diagnostics);
+    let (pages, statics) = plan(
+        &discovery,
+        assets
+            .as_ref()
+            .map(|(dir, assets)| (dir.as_path(), assets.as_slice())),
+        &mut report.diagnostics,
+    );
 
     let highlight = highlight_css(site, &output_dir, &mut report.diagnostics);
-    let site_view = Value::from(Serde(SiteView {
-        title: &site.title,
-        url: site.url.as_ref().map(AsRef::as_ref),
-        highlight_css: highlight.as_ref().map(|_| format!("/{HIGHLIGHT_CSS}")),
-    }));
+    let site_view = site_view(site, highlight.as_ref());
+    let layouts = Layouts::new(site, site_dir);
+    report.diagnostics.extend(layouts.duplicates());
     let shared = Shared {
         site,
         site_dir,
         content_dir: site_dir.join(&site.content),
         output_dir,
         cascade,
-        layouts: Layouts::new(site, site_dir),
+        layouts,
         site_view,
         highlight,
     };
@@ -169,10 +184,58 @@ pub fn build(site: &SiteConfig, site_dir: &Path) -> Report {
     report
 }
 
-/// Pages and Static Files with their output paths, relative to the Output
-/// Folder. Two files with one output path is an error, and only the first is
-/// written. Pages come before Static Files.
-fn plan(discovery: &Discovery, diagnostics: &mut Vec<Diagnostic>) -> (Planned, Planned) {
+/// The Theme's Assets folder and the Assets in it, when the site has a
+/// Theme.
+fn theme_assets(
+    site: &SiteConfig,
+    site_dir: &Path,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<(PathBuf, Vec<PathBuf>)> {
+    let dir = site_dir
+        .join(site.theme.as_ref()?)
+        .join(discovery::THEME_ASSETS_DIR);
+    match discovery::theme_assets(site, site_dir) {
+        Ok((assets, found)) => {
+            diagnostics.extend(found);
+            Some((dir, assets))
+        }
+        Err(err) => {
+            diagnostics.push(Diagnostic::new(
+                Severity::Error,
+                "theme-unreadable",
+                format!("can't read the Theme's Assets: {err}"),
+            ));
+            None
+        }
+    }
+}
+
+/// What layouts see as `site`.
+fn site_view(site: &SiteConfig, highlight: Option<&HighlightCss>) -> Value {
+    Value::from(Serde(SiteView {
+        title: &site.title,
+        url: site.url.as_ref().map(AsRef::as_ref),
+        author: site.author.as_deref(),
+        highlight_css: highlight.map(|_| format!("/{HIGHLIGHT_CSS}")),
+        build_date: jiff::Timestamp::now()
+            .to_zoned_datetime(site.time_zone())
+            .strftime("%Y-%m-%dT%H:%M:%S%:z")
+            .to_string(),
+        extra: &site.extra,
+    }))
+}
+
+/// Pages, with their source paths in the Content Folder, and the files to
+/// copy (Static Files, then theme Assets), with their full source paths.
+/// Each comes with its output path, relative to the Output Folder. Two files
+/// with one output path is an error, and only the first is written, except
+/// that a Page or Static File replaces a theme Asset without one: the site
+/// wins over its Theme. Assets go in `theme/`.
+fn plan(
+    discovery: &Discovery,
+    assets: Option<(&Path, &[PathBuf])>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> (Planned, Planned) {
     let mut claimed: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
     claimed.insert(
         PathBuf::from(HIGHLIGHT_CSS),
@@ -201,11 +264,21 @@ fn plan(discovery: &Discovery, diagnostics: &mut Vec<Diagnostic>) -> (Planned, P
         .of_kind(Kind::Page)
         .filter_map(|file| claim(&file.path, file.path.with_extension("html")))
         .collect();
-    let statics = discovery
+    let mut copies: Planned = discovery
         .of_kind(Kind::StaticFile)
         .filter_map(|file| claim(&file.path, file.path.clone()))
+        .map(|(source, output)| (discovery.content_dir.join(source), output))
         .collect();
-    (pages, statics)
+    if let Some((dir, assets)) = assets {
+        let taken: BTreeSet<PathBuf> = claimed.into_keys().collect();
+        copies.extend(
+            assets
+                .iter()
+                .map(|asset| (dir.join(asset), Path::new(THEME_OUTPUT_DIR).join(asset)))
+                .filter(|(_, output)| !taken.contains(output)),
+        );
+    }
+    (pages, copies)
 }
 
 /// Write the highlight stylesheet, when the site has one.
@@ -401,7 +474,7 @@ fn layout(
                 format!("there's no layout `{name}`, so the Page gets `{DEFAULT_LAYOUT}`"),
             )
             .with_advice(format!(
-                "Add `{name}.html` or `{name}.html.j2` to the site's `templates/` folder or the theme's."
+                "Add `{name}.html.jinja` to the site's `templates/` folder or the theme's."
             )),
             page,
             text,
@@ -496,11 +569,12 @@ enum Copied {
 
 /// Copy a Static File, unless the copy has the same size and modification
 /// time. The copy gets the source's modification time.
-fn copy_static(shared: &Shared<'_>, source: &Path, output: &Path) -> (Copied, Option<Diagnostic>) {
-    let from = shared.content_dir.join(source);
+/// Copy a Static File or theme Asset, `from` its full path, unless the copy
+/// is up to date.
+fn copy_static(shared: &Shared<'_>, from: &Path, output: &Path) -> (Copied, Option<Diagnostic>) {
     let to = shared.output_dir.join(output);
     let result = (|| -> io::Result<Copied> {
-        let metadata = fs::metadata(&from)?;
+        let metadata = fs::metadata(from)?;
         let modified = metadata.modified()?;
         if let Ok(existing) = fs::metadata(&to)
             && existing.is_file()
@@ -512,7 +586,7 @@ fn copy_static(shared: &Shared<'_>, source: &Path, output: &Path) -> (Copied, Op
         if let Some(parent) = to.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::copy(&from, &to)?;
+        fs::copy(from, &to)?;
         fs::File::options()
             .write(true)
             .open(&to)?
@@ -527,9 +601,9 @@ fn copy_static(shared: &Shared<'_>, source: &Path, output: &Path) -> (Copied, Op
                 Diagnostic::new(
                     Severity::Error,
                     "static-copy",
-                    format!("can't copy this Static File to `{}`: {err}", to.display()),
+                    format!("can't copy this file to `{}`: {err}", to.display()),
                 ),
-                &from,
+                from,
             )),
         ),
     }

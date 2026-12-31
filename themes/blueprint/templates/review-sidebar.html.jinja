@@ -1,0 +1,35 @@
+{% from "macros.html.jinja" import rating, authors, sidebar_date %}
+<section>
+  <dl>
+    {% if post.attributes.artist %}
+      <dt>Artist:</dt>
+      <dd>
+        {{ post.attributes.artist }}
+      </dd>
+    {% endif %}
+    {% if post.authors %}
+      <dt>Author:</dt>
+      <dd>
+        {{ authors(post) }}
+      </dd>
+    {% endif %}
+    {% if post.attributes.gigdate %}
+      <dt>Date:</dt>
+      <dd>
+        {{ sidebar_date(post.attributes.gigdate) }}
+      </dd>
+    {% endif %}
+    {% if post.attributes.venue %}
+      <dt>Venue:</dt>
+      <dd>
+        {{ post.attributes.venue }}
+      </dd>
+    {% endif %}
+    {% if post.attributes.rating %}
+      <dt>Rating:</dt>
+      <dd>
+        {{ rating(post.attributes.rating, 5) }}
+      </dd>
+    {% endif %}
+  </dl>
+</section>

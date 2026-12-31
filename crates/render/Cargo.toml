@@ -18,9 +18,14 @@ acdc-parser.workspace = true
 acdc-converters-core.workspace = true
 acdc-converters-html.workspace = true
 asguard-core.workspace = true
+jiff.workspace = true
 minijinja.workspace = true
 rayon.workspace = true
 serde.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true

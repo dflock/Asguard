@@ -1,0 +1,4 @@
+{% extends "index.html.jinja" %}
+{# A Tag's Listing. `tag` comes with #21 and #22. #}
+{% block title %}{{ site.title }} &middot; Tag: {{ tag }}{% endblock %}
+{% block description %}All the content on {{ site.title }} tagged with: {{ tag }}{% endblock %}

@@ -1,0 +1,9 @@
+{# A table of contents as data comes with #25; until then acdc puts it in the content. #}
+{% if post.toc %}
+    <section>
+        <h3>Contents:</h3>
+        <nav>
+            {{ post.toc }}
+        </nav>
+    </section>
+{% endif %}

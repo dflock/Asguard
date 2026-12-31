@@ -1,0 +1,62 @@
+{% extends "base.html.jinja" %}
+{% from "macros.html.jinja" import archive_date %}
+{# Every Draft. `drafts` and `draft_pages` come with #22. #}
+{% block title %}Drafts &middot; {{ site.title }}{% endblock %}
+{% block description %}Drafts on {{ site.title }}, organised by Date.{% endblock %}
+{% block extrahead %}<link rel="stylesheet" media="all" href="/theme/css/archive.css" />{% endblock %}
+
+{% block content %}
+<h1 class="content-title">Drafts</h1>
+
+<section>
+  <h2>Articles</h2>
+  {% if drafts %}
+  <table class="archive">
+    <col style="width: 20%; text-align: right" />
+    <col style="width: 80%" />
+    <tbody>
+      {% for post in drafts|sort(attribute='draftdate', reverse=True) %}
+      <tr>
+        <td>
+          {{ archive_date(post.draftdate) }}<br />
+          <span class="smallprint">{{ post.reading_minutes }} min read</span>
+        </td>
+        <td>
+          <h4><a href="{{ post.url }}">{{ post.title }}</a></h4>
+          <p class="smallprint">{{ post.description }}</p>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>There are currently no draft articles.</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Pages</h2>
+  {% if draft_pages %}
+  <table class="archive">
+    <col style="width: 20%; text-align: right" />
+    <col style="width: 80%" />
+    <tbody>
+      {% for draft in draft_pages|sort(attribute='draftdate', reverse=True) %}
+      <tr>
+        <td>
+          {{ archive_date(draft.draftdate) }}<br />
+          <span class="smallprint">{{ draft.reading_minutes }} min read</span>
+        </td>
+        <td>
+          <h4><a href="{{ draft.url }}">{{ draft.title }}</a></h4>
+          <p class="smallprint">{{ draft.description }}</p>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>There are currently no draft pages.</p>
+  {% endif %}
+</section>
+{% endblock %}

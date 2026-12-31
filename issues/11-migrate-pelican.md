@@ -36,7 +36,14 @@ With those applied, all 132 posts get a title, a publication date and a slug; `s
 
 `asguard build` on a copy of `refs/content`, with the `site.toml` above, renders all 139 Pages. Its only errors are the four includes in the scope list: the two missing gig playlists (`{slug}-setlist.adoc` on the Gogol Bordello review, `{slug}-playlist.adoc` on Kraftwerk) and the two files outside the repository. 145 of its 148 `missing-attribute` warnings are `{static}`.
 
-- **Pelican's default layouts.** Pelican gives posts `article.html.j2` and Pages in `pages/` `page.html.j2`. Asguard's default is `page` for every Page, so the script adds `content/posts/_attributes.adoc` with `:page-layout: article`. The reviews keep their own `:page-layout: review`, which wins over the folder's.
+- **Pelican's default layouts.** Pelican gives posts the `article` template and Pages in `pages/` the `page` template. Asguard's default is `page` for every Page, so the script adds `content/posts/_attributes.adoc` with `:page-layout: article`. The reviews keep their own `:page-layout: review`, which wins over the folder's.
+
+## Found while doing #10 (2026-12-30)
+
+- **`:toc:` in the body.** 7 Pages set `:toc:` after the header's blank line, where it's a body attribute and acdc warns `header-only-attribute`. Move it into the header (the blank-line fix above does that).
+- **`site.toml`** also needs `theme = "themes/blueprint"`, `html_variant = "semantic"`, `highlight-style = "one-dark-pro"` in `[attributes]`, and an `[extra]` table translated from `pelicanconf.py` (`themes/blueprint/ASGUARD.md` lists the keys). `extra.author_email` is optional. The feed links go in `[profiles.publish.extra]`.
+- **The theme** moves from this repository's `themes/blueprint/` into the site's `themes/blueprint/`.
+- **The icon sprite sheet** is a theme Asset now (`themes/blueprint/static/images/icon_sheet.svg`), so `content/images/icons/icon_sheet.svg` and Pelican's build step for it can go, once nothing else links to it.
 
 ## Done when
 

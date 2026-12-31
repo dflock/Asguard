@@ -1,0 +1,4 @@
+{% extends "index.html.jinja" %}
+{# A Category's Listing. `category` comes with #21 and #22. #}
+{% block title %}{{ site.title }} &middot; Category &middot; {{ category }}{% endblock %}
+{% block description %}All the content on {{ site.title }} in the {{ category }} category.{% endblock %}

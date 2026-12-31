@@ -1,0 +1,21 @@
+{% from "macros.html.jinja" import icon %}
+{# One post in a Listing. Summaries come with #22. #}
+<article class="index">
+    <div class="title">
+        <div class="content-title">
+            <h2><a href="{{ post.url }}">{{ post.title }}</a></h2>
+        </div>
+    </div>
+
+    <div class="main">
+        <div class="article-sidebar">
+            {% include "article-sidebar.html.jinja" %}
+        </div>
+        <div class="article-content">
+            {{ post.summary }}
+
+            <span class="page-item read-more"><a class="page-link" href="{{ post.url }}">
+            Continue reading &#8220;{{ post.title }}&#8221; <i class="icon">{{ icon('read-more') }}</i></a></span>
+        </div>
+    </div>
+</article>

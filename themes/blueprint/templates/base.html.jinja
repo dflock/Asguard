@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en"
+      data-bs-theme="dark"
+      itemscope="itemscope"
+      itemtype="http://schema.org/{% block pageschema %}WebPage{% endblock %}"
+      {% if site.extra.open_graph %}xmlns:og="http://ogp.me/ns#" xmlns:fb="https://www.facebook.com/2008/fbml"{% endif %}>
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light">
+    <link rel="dns-prefetch" href="//fonts.googleapis.com" />
+    <link rel="preconnect" href="//fonts.googleapis.com" />
+    <link rel="dns-prefetch" href="//fonts.gstatic.com" />
+    <link rel="preconnect" href="//fonts.gstatic.com" crossorigin />
+    {% if site.extra.google_analytics.id %}
+      <link rel="dns-prefetch" href="//google-analytics.com" />
+      <link rel="dns-prefetch" href="//www.google-analytics.com" />
+    {% endif %}
+    <link rel="preload"
+          href="/theme/css/fonts/subset-Caladea-Regular.woff2"
+          as="font"
+          type="font/woff2"
+          crossorigin />
+    <link rel="preload"
+          href="/theme/images/icon_sheet.svg"
+          as="image"
+          type="image/svg+xml" />
+    <title>
+      {% block title %}{{ site.extra.site_title }} &middot; {{ site.title }}{% endblock %}
+    </title>
+    {# Favicons #}
+    <meta itemprop="image"
+          content="{% block metaimage %}/images/favicon-128x128.png{% endblock %}" />
+    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon-precomposed"
+          href="/images/apple-touch-icon.png" />
+    {# /Favicons #}
+    <meta name="description"
+          itemprop="description"
+          content="{% block description %}{{ site.extra.description }}{% endblock %}" />
+    <meta name="copyright"
+          content="Copyright (c) {{ site.extra.copyright_from }}-{{ site.build_date|date("%Y") }} {{ site.author }}" />
+    <meta name="author" content="{{ site.author }}" />
+    {% block article_metadata %}{% endblock %}
+    <script type="application/ld+json">
+      {
+        "@context": "http://schema.org",
+        "@type": "Person",
+        "name": {{ site.author|tojson }},
+        "url": {{ "/"|absolute_url|tojson }},
+        "logo": {{ "/images/favicon-128x128.png"|absolute_url|tojson }},
+        "sameAs": [
+          {% for link in site.extra.links.social %}
+          {{ link.url|tojson }}{% if not loop.last %},{% endif %}
+          {% endfor %}
+        ]
+      }
+    </script>
+    {% if site.extra.dublin_core %}
+      {% block dublin_core_metadata %}{% endblock %}
+    {% endif %}
+    {% if site.extra.feeds.rss %}
+      <link rel="alternate"
+            type="application/rss+xml"
+            title="RSS Feed (full content)"
+            href="/{{ site.extra.feeds.rss }}" />
+    {% endif %}
+    {% if site.extra.feeds.atom %}
+      <link rel="alternate"
+            type="application/atom+xml"
+            title="Atom Feed (full content)"
+            href="/{{ site.extra.feeds.atom }}" />
+    {% endif %}
+    {# The stylesheets, unbundled, in the order webassets bundled them. #}
+    {% for stylesheet in [
+      "bs5/bootstrap-reboot.css",
+      "variables.css",
+      "utility-classes.css",
+      "icons.css",
+      "grid.css",
+      "header-footer.css",
+      "figures-images.css",
+      "article-sidebar.css",
+      "pagination.css",
+      "index.css",
+      "responsive.css",
+      "main.css",
+      "enumbers.css",
+      "cv.css",
+      "page.css",
+      "review.css"
+    ] %}
+      <link rel="stylesheet" media="all" href="/theme/css/{{ stylesheet }}" />
+    {% endfor %}
+    {# Source highlighting colours, made by Asguard for the site's
+       `highlight-style` (css/giallo-*.css came from an older giallo, whose
+       class names acdc no longer writes). #}
+    {% if site.highlight_css %}
+      <link rel="stylesheet" media="all" href="{{ site.highlight_css }}" />
+    {% endif %}
+    <link href="https://fonts.googleapis.com/css2?family=Bitter:ital@0;1&family=Noto+Serif&family=PT+Mono&display=swap"
+          rel="preload"
+          as="style" />
+    <link href="https://fonts.googleapis.com/css2?family=Bitter:ital@0;1&family=Noto+Serif&family=PT+Mono&display=swap"
+          rel="stylesheet"
+          type="text/css" />
+    {% if site.extra.twitter.account_id %}<meta property="twitter:account_id" content="{{ site.extra.twitter.account_id }}" />{% endif %}
+    {% if site.extra.twitter.card %}
+      {% block twittercard %}
+        <meta name="twitter:card" content="summary" />
+        <meta name="twitter:site" content="@{{ site.extra.twitter.username }}" />
+        <meta name="twitter:title" content="{{ site.title }}" />
+        <meta name="twitter:description" content="{{ site.extra.description }}" />
+        <meta name="twitter:creator" content="@{{ site.extra.twitter.username }}" />
+        <meta name="twitter:image"
+              content="{{ "/images/favicon-128x128.png"|absolute_url }}" />
+        <meta name="twitter:domain" content="{{ site.extra.domain }}" />
+      {% endblock %}
+    {% endif %}
+    {% if site.extra.open_graph %}
+      {% block opengraph
+        %}
+        {% if site.extra.facebook_app_id %}<meta property="fb:app_id" content="{{ site.extra.facebook_app_id }}" />{% endif %}
+        <meta property="og:site_name" content="{{ site.title }}" />
+        <meta property="og:title" content="{{ site.title }}" />
+        <meta property="og:type" content="blog" />
+        <meta property="og:description" content="{{ site.extra.description }}" />
+        <meta property="og:image"
+              content="{{ "/images/favicon-128x128.png"|absolute_url }}" />
+        <meta property="og:url" content="{{ "/"|absolute_url }}" />
+      {% endblock %}
+    {% endif %}
+    {% if site.extra.theme_switcher %}
+      <script src="/theme/js/theme-switcher.js"></script>
+      <script src="/theme/js/svg-convert.js"></script>
+    {% endif %}
+    {% block extrahead %}{% endblock %}
+  </head>
+  <body class="{{ layout }}">
+    <img style="display: none"
+         src="/theme/images/icon_sheet.svg"
+         onload="convertSVG(this)" />
+    <header>
+      {% include "header.html.jinja" %}
+    </header>
+    <div class="content">
+      {% block content %}{% endblock %}
+    </div>
+    <footer>
+      {% include "footer.html.jinja" %}
+    </footer>
+    {% include "analytics.html.jinja" %}
+  </body>
+</html>

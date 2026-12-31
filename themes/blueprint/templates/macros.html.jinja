@@ -1,0 +1,29 @@
+{# Theme macros. Import what a template uses:
+   {% from "macros.html.jinja" import icon, rating %} #}
+
+{# An icon from the sprite sheet (/theme/images/icon_sheet.svg). #}
+{% macro icon(name) %}<svg><use href="#{{ name }}" /></svg>{% endmacro %}
+
+{# `rate` stars out of `outof`, then "4/5". #}
+{% macro rating(rate, outof=5) %}
+{% set rate = rate|int %}
+<span class="rating">{% for i in range(1, outof + 1) %}<i class="icon"><svg><use href="#{{ 'star-full' if i <= rate else 'star-empty' }}"></use></svg></i>{% endfor %}</span>&#8239;{{ rate }}/{{ outof }}
+{%- endmacro %}
+
+{# Text with each `&` wrapped in <span class="amp">, as Typogrify's `amp` did. #}
+{% macro amp(text) %}{{ text|escape|replace("&amp;", '<span class="amp">&amp;</span>')|safe }}{% endmacro %}
+
+{# A month number as its name: 5 is May. #}
+{% macro month_name(number) %}{{ ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][number|int - 1] }}{% endmacro %}
+
+{# The day of a date with its suffix: 28<span class="day_suffix">th</span>. #}
+{% macro day(date) %}{% set number = date|date("%-d") %}{{ number }}<span class="day_suffix">{{ number|ordinal }}</span>{% endmacro %}
+
+{# Wed 21st September, 2022 #}
+{% macro sidebar_date(date) %}{{ date|date("%a") }} {{ day(date) }} {{ date|date("%B, %Y") }}{% endmacro %}
+
+{# 28th May, 2023 #}
+{% macro archive_date(date) %}{{ day(date) }} {{ date|date("%B, %Y") }}{% endmacro %}
+
+{# The Page's authors' names, joined with commas. #}
+{% macro authors(page) %}{{ page.authors|map(attribute="name")|join(", ") }}{% endmacro %}

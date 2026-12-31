@@ -1,0 +1,40 @@
+{% extends "article.html.jinja" %}
+{# A gig review: an article with the review sidebar. #}
+{% set post = page %}
+
+{% block content %}
+<article>
+
+    <div class="title">
+        <div class="content-title">
+            <h1 itemprop="name headline">{{ page.title }}</h1>
+        </div>
+    </div>
+
+    <div class="main review">
+
+        <div class="article-sidebar">
+            {% include "article-sidebar.html.jinja" %}
+            {% include "review-sidebar.html.jinja" %}
+            {% include "article-sidebar-toc.html.jinja" %}
+        </div>
+
+        <section class="article-content" itemprop="text articleBody">
+
+            {{ content }}
+
+            <hr />
+
+            {% include "related-posts.html.jinja" %}
+
+            {% if site.extra.disqus_sitename %}
+            <div>
+                <h3 id="article-comments-section">Comments</h3>
+                {% include 'disqus.html.jinja' %}
+            </div>
+            {% endif %}
+        </section>
+    </div>
+
+</article>
+{% endblock %}

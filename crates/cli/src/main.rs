@@ -54,8 +54,8 @@ enum Format {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Render every Page into its layout and copy the Static Files into the
-    /// Output Folder.
+    /// Render every Page into its layout and copy the Static Files and theme
+    /// Assets into the Output Folder.
     Build,
     /// Print the site settings with the Profiles applied, as TOML.
     Config,
@@ -170,7 +170,7 @@ fn main() -> ExitCode {
             println!(
                 "Wrote {}, copied {} ({} already up to date) to {}",
                 count(report.pages, "Page"),
-                count(report.copied, "Static File"),
+                count(report.copied, "file"),
                 report.unchanged,
                 cli.site.join(&site.output).display()
             );

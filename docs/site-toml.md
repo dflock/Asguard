@@ -9,7 +9,7 @@ A site has one `site.toml`, in the Site Directory (`--site <DIR>`, default the c
 | `title` | string | required | The site title. Documents get it as `site-title`. |
 | `content` | string | `content` | The Content Folder, relative to the Site Directory and inside it. It must exist. |
 | `output` | string | `output` | The Output Folder, where `asguard build` writes the site, relative to the Site Directory and inside it. It can't be the Site Directory, and it can't overlap the Content Folder. Asguard never deletes anything in it. |
-| `theme` | string | none | The Theme folder, relative to the Site Directory and inside it. Its `templates/` folder holds layouts, after the site's own `templates/`. See `docs/layouts.md`. |
+| `theme` | string | none | The Theme folder, relative to the Site Directory and inside it, also once symlinks are followed. Its `templates/` folder holds layouts, after the site's own `templates/`, and its `static/` folder holds Assets, copied to `theme/` in the Output Folder. See `docs/layouts.md`. |
 | `static` | list of patterns | empty | Static folders besides `static/`: everything in them is published as it is. See `docs/content-folder.md`. |
 | `partials` | list of patterns | empty | Partial folders besides `partials/`: AsciiDoc files in them are include-only. |
 | `ignore` | list of patterns | empty | Files and folders in the Content Folder that aren't part of the site. |
@@ -21,6 +21,8 @@ A site has one `site.toml`, in the Site Directory (`--site <DIR>`, default the c
 | `sitemap.enabled` | boolean | on when `url` is set | Write the sitemap. `true` without `url` is an error. |
 | `includes.max_total_bytes` | integer | 67108864 (64 MiB) | The most bytes of included content one Page can read. A document can't raise it. |
 | `failure_level` | string | `error` | When diagnostics make the exit status non-zero: `error`, `warn` (or `warning`) or `none`. Output is written either way. `--failure-level` overrides it. See `docs/diagnostics.md`. |
+| `html_variant` | string | `standard` | The HTML acdc writes: `standard` (Asciidoctor's) or `semantic` (semantic HTML5, like Asciidoctor's `html5s` backend). Choose the one the Theme's CSS was written for. |
+| `extra` | table | empty | Settings for the Theme, which layouts see as `site.extra`. Asguard doesn't read them. A Profile's `extra` replaces the same top-level keys. See `docs/layouts.md`. |
 | `attributes` | table | empty | AsciiDoc attributes for every Page. `_attributes.adoc` files and documents can override them; see `docs/attributes.md`. |
 | `profiles.<name>` | table | none | A Profile (below). |
 

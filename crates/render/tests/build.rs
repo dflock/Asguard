@@ -85,16 +85,16 @@ fn layouts_come_from_the_site_then_the_theme() {
         &[
             ("site.toml", "title = \"S\"\ntheme = \"themes/plain\"\n"),
             // The theme's base and review layout, and the site's own base.
-            ("themes/plain/templates/base.html.j2", "THEME BASE"),
+            ("themes/plain/templates/base.jinja", "THEME BASE"),
             (
-                "themes/plain/templates/review.html.j2",
-                "{% extends \"base.html.j2\" %}{% block body %}[{{ layout }}] {{ page.attributes.venue }} <a href=\"{{ page.url }}\">{{ page.source }}</a> {{ content }}{% endblock %}",
+                "themes/plain/templates/review.jinja",
+                "{% extends \"base.jinja\" %}{% block body %}[{{ layout }}] {{ page.attributes.venue }} <a href=\"{{ page.url }}\">{{ page.source }}</a> {{ content }}{% endblock %}",
             ),
-            ("templates/base.html.j2", base),
+            ("templates/base.jinja", base),
             ("templates/page.html", "PAGE {{ page.title }}"),
             (
                 "content/gigs/kraftwerk.adoc",
-                "= Kraftwerk\n:page-layout: review\n:page-venue: Q.E. Theatre & Hall\n\nLoud.\n",
+                "= Kraftwerk & Co\n:page-layout: review\n:page-venue: Q.E. Theatre & Hall\n\nLoud.\n",
             ),
             ("content/about.adoc", "= About\n\nMe.\n"),
             // A folder default chooses the layout too.
@@ -124,7 +124,7 @@ fn layouts_come_from_the_site_then_the_theme() {
     let review = output(&site, "gigs/kraftwerk.html");
     assert!(
         review.starts_with(
-            "<title>Kraftwerk</title>[review] Q.E. Theatre &amp; Hall <a href=\"/gigs/kraftwerk.html\">gigs/kraftwerk.adoc</a> <div class=\"paragraph\">"
+            "<title>Kraftwerk &amp; Co</title>[review] Q.E. Theatre &amp; Hall <a href=\"/gigs/kraftwerk.html\">gigs/kraftwerk.adoc</a> <div class=\"paragraph\">"
         ),
         "{review}"
     );
@@ -239,6 +239,85 @@ fn docinfo_outside_the_site_is_refused() {
     assert_eq!(output(&site, "a.html"), "[]");
 }
 
+#[cfg(unix)]
+#[test]
+fn templates_outside_the_site_are_refused() {
+    use std::os::unix::fs::symlink;
+
+    let site = site(
+        "templates-outside",
+        &[
+            ("site.toml", "title = \"S\"\n"),
+            ("shared/page.html", "inside [{{ content }}]"),
+            ("content/a.adoc", "= A\n\nText.\n"),
+        ],
+    );
+    // A symlink that stays inside the Site Directory is fine.
+    fs::create_dir_all(site.join("templates")).unwrap();
+    symlink(
+        site.join("shared/page.html"),
+        site.join("templates/page.html"),
+    )
+    .unwrap();
+    let report = run(&site);
+    assert_eq!(codes(&site, &report), Vec::<String>::new());
+    assert!(output(&site, "a.html").starts_with("inside ["));
+
+    // A template file that leads outside isn't read.
+    let outside = site.with_file_name("build-templates-outside-secret");
+    let _ = fs::remove_dir_all(&outside);
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("page.html"), "secret").unwrap();
+    fs::remove_file(site.join("templates/page.html")).unwrap();
+    fs::remove_dir_all(site.join("output")).unwrap();
+    symlink(outside.join("page.html"), site.join("templates/page.html")).unwrap();
+    let report = run(&site);
+    assert_eq!(
+        codes(&site, &report),
+        ["layout-error templates/page.html:-"]
+    );
+    assert!(
+        report.diagnostics[0]
+            .message
+            .contains("leads outside the site directory through a symlink"),
+        "{}",
+        report.diagnostics[0].message
+    );
+    assert_eq!(report.pages, 0);
+    assert!(!site.join("output/a.html").exists());
+
+    // So does one in a `templates` folder that is itself a symlink.
+    fs::remove_dir_all(site.join("templates")).unwrap();
+    symlink(&outside, site.join("templates")).unwrap();
+    let report = run(&site);
+    assert_eq!(
+        codes(&site, &report),
+        ["layout-error templates/page.html:-"]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_theme_outside_the_site_is_a_config_error() {
+    let site = site("theme-outside", &[("content/a.adoc", "= A\n")]);
+    let outside = site.with_file_name("build-theme-outside-theme");
+    fs::create_dir_all(outside.join("templates")).unwrap();
+    fs::create_dir_all(site.join("themes")).unwrap();
+    std::os::unix::fs::symlink(&outside, site.join("themes/blueprint")).unwrap();
+    fs::write(
+        site.join("site.toml"),
+        "title = \"S\"\ntheme = \"themes/blueprint\"\n",
+    )
+    .unwrap();
+    let err = config::load(&site, &[]).unwrap_err().to_string();
+    assert!(
+        err.contains(
+            "the theme folder `themes/blueprint` leads outside the site directory through a symlink"
+        ),
+        "{err}"
+    );
+}
+
 #[test]
 fn static_files_are_copied_once() {
     let site = site(
@@ -309,4 +388,171 @@ fn highlight_css_is_written_for_class_highlighting() {
     assert_eq!(codes(&site, &report), Vec::<String>::new());
     assert_eq!(output(&site, "a.html"), "");
     assert!(!site.join("output/acdc-highlight.css").exists());
+}
+
+#[test]
+fn theme_assets_are_copied_to_theme() {
+    let site = site(
+        "theme-assets",
+        &[
+            (
+                "site.toml",
+                "title = \"S\"\ntheme = \"themes/plain\"\nstatic = [\"theme\"]\n",
+            ),
+            ("themes/plain/templates/page.html", "{{ content }}"),
+            ("themes/plain/static/css/main.css", "body {}"),
+            ("themes/plain/static/css/print.css", "@media print {}"),
+            ("themes/plain/static/images/icons.svg", "<svg/>"),
+            // The site's own file replaces the theme's, without an error.
+            ("content/theme/css/print.css", "/* the site's */"),
+            ("content/a.adoc", "= A\n"),
+        ],
+    );
+    let report = run(&site);
+    assert_eq!(codes(&site, &report), Vec::<String>::new());
+    assert_eq!((report.pages, report.copied, report.unchanged), (1, 3, 0));
+    assert_eq!(output(&site, "theme/css/main.css"), "body {}");
+    assert_eq!(output(&site, "theme/images/icons.svg"), "<svg/>");
+    assert_eq!(output(&site, "theme/css/print.css"), "/* the site's */");
+    let report = run(&site);
+    assert_eq!((report.copied, report.unchanged), (0, 3));
+}
+
+#[cfg(unix)]
+#[test]
+fn theme_asset_symlinks_outside_the_site_are_skipped() {
+    let site = site(
+        "theme-asset-outside",
+        &[
+            ("site.toml", "title = \"S\"\ntheme = \"themes/plain\"\n"),
+            ("themes/plain/templates/page.html", "{{ content }}"),
+            ("themes/plain/static/css/main.css", "body {}"),
+            ("content/a.adoc", "= A\n"),
+        ],
+    );
+    let outside = site.with_file_name("build-theme-asset-outside-secret.css");
+    fs::write(&outside, "secret").unwrap();
+    std::os::unix::fs::symlink(&outside, site.join("themes/plain/static/css/secret.css")).unwrap();
+    let report = run(&site);
+    assert_eq!(
+        codes(&site, &report),
+        ["theme-symlink themes/plain/static/css/secret.css:-"]
+    );
+    assert_eq!(report.copied, 1);
+    assert!(!site.join("output/theme/css/secret.css").exists());
+}
+
+#[test]
+fn site_extra_and_filters_reach_layouts() {
+    let site = site(
+        "extra",
+        &[
+            (
+                "site.toml",
+                concat!(
+                    "title = \"S\"\nurl = \"https://example.test\"\nauthor = \"Ann\"\n",
+                    "timezone = \"America/Vancouver\"\n",
+                    "[extra]\ntagline = \"Fish & chips\"\n",
+                    "links = [{ label = \"Home\", url = \"/\" }]\n",
+                ),
+            ),
+            (
+                "templates/page.html",
+                concat!(
+                    "{{ site.extra.tagline }}|{{ site.extra.links[0].label }}|",
+                    "[{{ site.extra.missing.deeper.still }}]|{{ site.author }}|",
+                    "{{ page.pubdate|date(\"%a %-d %B %Y\") }}|",
+                    "{{ page.pubdate|date(\"%-d\")|ordinal }}|",
+                    "{{ page.url|absolute_url }}|{{ page.title|tojson }}|",
+                    "{{ site.build_date|date(\"%Y\")|length }}",
+                ),
+            ),
+            (
+                "content/a.adoc",
+                "= A \"quoted\" & <b>\n:page-pubdate: 2022-09-21 19:30\n",
+            ),
+        ],
+    );
+    let report = run(&site);
+    assert_eq!(codes(&site, &report), Vec::<String>::new());
+    assert_eq!(
+        output(&site, "a.html"),
+        concat!(
+            "Fish &amp; chips|Home|[]|Ann|Wed 21 September 2022|st|",
+            "https://example.test/a.html|",
+            r#""A \"quoted\" \u0026 \u003cb\u003e"|4"#,
+        )
+    );
+}
+
+#[test]
+fn the_semantic_html_variant() {
+    let files = [
+        ("templates/page.html", "{{ content }}"),
+        ("content/a.adoc", "= A\n\nNOTE: Careful.\n"),
+    ];
+    let site = site("semantic", &files);
+    fs::write(
+        site.join("site.toml"),
+        "title = \"S\"\nhtml_variant = \"semantic\"\n",
+    )
+    .unwrap();
+    let report = run(&site);
+    assert_eq!(codes(&site, &report), Vec::<String>::new());
+    assert!(
+        output(&site, "a.html").contains("<aside"),
+        "{}",
+        output(&site, "a.html")
+    );
+
+    fs::write(site.join("site.toml"), "title = \"S\"\n").unwrap();
+    run(&site);
+    assert!(
+        !output(&site, "a.html").contains("<aside"),
+        "{}",
+        output(&site, "a.html")
+    );
+}
+
+#[test]
+fn layouts_can_end_in_html_jinja_html_or_jinja() {
+    let site = site(
+        "extensions",
+        &[
+            ("site.toml", "title = \"S\"\ntheme = \"themes/plain\"\n"),
+            ("templates/page.html.jinja", "HTML.JINJA {{ page.title }}"),
+            ("templates/page.html", "HTML"),
+            ("templates/page.jinja", "JINJA"),
+            ("templates/review.html", "REVIEW {{ page.title }}"),
+            ("templates/review.jinja", "JINJA"),
+            ("templates/gig.jinja", "GIG {{ page.title }}"),
+            // One of each in different folders isn't a duplicate: the site's
+            // template replaces the Theme's.
+            ("themes/plain/templates/gig.html.jinja", "THEME GIG"),
+            ("content/a.adoc", "= A & B\n"),
+            ("content/b.adoc", "= B & C\n:page-layout: review\n"),
+            ("content/c.adoc", "= C & D\n:page-layout: gig\n"),
+        ],
+    );
+    let report = run(&site);
+    assert_eq!(
+        codes(&site, &report),
+        [
+            "duplicate-layout templates/page.html.jinja:-",
+            "duplicate-layout templates/review.html:-",
+        ]
+    );
+    assert_eq!(
+        report.diagnostics[0].message,
+        "`page.html.jinja`, `page.html` and `page.jinja` are all layout `page`, so `page.html.jinja` is used"
+    );
+    assert_eq!(
+        report.diagnostics[1].message,
+        "`review.html` and `review.jinja` are both layout `review`, so `review.html` is used"
+    );
+    // The first of `.html.jinja`, `.html` and `.jinja` wins, and all three
+    // escape for HTML.
+    assert_eq!(output(&site, "a.html"), "HTML.JINJA A &amp; B");
+    assert_eq!(output(&site, "b.html"), "REVIEW B &amp; C");
+    assert_eq!(output(&site, "c.html"), "GIG C &amp; D");
 }

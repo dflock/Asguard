@@ -1,0 +1,36 @@
+{% extends "base.html.jinja" %}
+{% from "macros.html.jinja" import month_name, archive_date %}
+{# A year's or month's posts. `dates` and `period` come with #22, and dates
+   with `year` and `month` with #25. #}
+{% block title %}Archive &middot; {{ site.title }}{% endblock %}
+{% block description %}Everything on {{ site.title }}, organised by Date.{% endblock %}
+{% block content %}
+  <h1>Period Archive {{ period }}</h1>
+  {% for year, date_year in dates|groupby( 'pubdate.year' )|sort(reverse=True) %}
+    <h2 class="archive-year">{{ year }}</h2>
+    {% for month, date_month in date_year|groupby( 'pubdate.month' )|sort(reverse=True) %}
+      <h3>{{ month_name(month) }}</h3>
+      <table class="table table-striped archive">
+        <col style="width: 20%; text-align: right" />
+        <col style="width: 80%" />
+        <tbody>
+          {% for post in date_month %}
+            <tr>
+              <td>
+                {{ archive_date(post.pubdate) }}
+                <br />
+                <span class="smallprint">{{ post.reading_minutes }} min read</span>
+              </td>
+              <td>
+                <a href="{{ post.url }}">{{ post.title }}</a>
+                <br />
+                <p class="smallprint">{{ post.description }}</p>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endfor %}
+    <hr />
+  {% endfor %}
+{% endblock %}

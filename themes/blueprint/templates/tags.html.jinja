@@ -1,0 +1,53 @@
+{# Every Tag. `tags`, each with its `name`, `url` and `count`, comes with #21
+   and #22. #}
+{% extends "base.html.jinja" %} {% block title %}{{ site.title }} &middot; Tags{%
+endblock %} {% block description %}Everything on {{ site.title }}, organised by
+Tag.{% endblock %} {% block content %}
+
+<article>
+
+    <div class="title">
+        <div class="content-title">
+            <h1>Tags</h1>
+        </div>
+    </div>
+
+    <div class="main tags">
+
+      <section class="content" itemprop="text articleBody">
+
+        <p class="smallprint">There are currently {{ tags | count }} tags.</p>
+
+        <h2>By Name</h2>
+
+        <ul class="tag-list">
+          {% for tag in tags|sort(attribute="name") %}
+          <li class="tag">
+            <i class="icon-tags"></i
+            ><a href="{{ tag.url }}"
+              >{{ tag }} <span>[{{ tag.count }}]</span></a
+            >
+          </li>
+          {% endfor %}
+        </ul>
+
+        <hr />
+
+        <h2>By Frequency</h2>
+
+        <ul class="tag-list">
+          {% for tag in tags|sort(attribute="count", reverse=true) %}
+          <li class="tag">
+            <i class="icon-tags"></i
+            ><a href="{{ tag.url }}"
+              >{{ tag }} <span>[{{ tag.count }}]</span></a
+            >
+          </li>
+          {% endfor %}
+        </ul>
+
+      </section>
+    </div>
+  </article>
+
+{% endblock %}

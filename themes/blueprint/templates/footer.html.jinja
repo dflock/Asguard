@@ -1,0 +1,82 @@
+{% from "macros.html.jinja" import icon %}
+  <div class="row">
+
+    {% if site.extra.links.site %}
+    <div class="links">
+      <nav>
+        <h3>Site</h3>
+        <ul>
+          {% for link in site.extra.links.site %}
+          <li>
+            <a href="{{ link.url }}"><i class="icon">{{ icon(link.icon) }}</i>{{ link.label }}</a>
+          </li>
+          {% endfor %} {% if site.extra.feeds.rss or site.extra.feeds.atom %}
+          <li class="feeds">
+            <i class="icon">{{ icon('feed') }}</i>
+            {% if site.extra.feeds.rss %}<a
+              href="/{{ site.extra.feeds.rss }}"
+              rel="alternate"
+              >RSS</a
+            >{% endif %} {% if site.extra.feeds.atom %}<a
+              href="/{{ site.extra.feeds.atom }}"
+              rel="alternate"
+              >Atom</a
+            >{% endif %}
+          </li>
+          {% endif %}
+        </ul>
+      </nav>
+      {% endif %}
+
+      {% if site.extra.links.social %}
+      <nav>
+        <h3>Social</h3>
+        <ul>
+          {% for link in site.extra.links.social %}
+          <li>
+            <a itemprop="sameAs" href="{{ link.url }}" rel="author me external"
+              ><i class="icon">{{ icon(link.icon) }}</i>{{ link.label }}</a
+            >
+          </li>
+          {% endfor %} {% if site.extra.email %}
+          <a href="mailto:{{ site.extra.email }}"
+            ><i class="icon">{{ icon('email') }}</i> email</a
+          >
+          {% endif %}
+        </ul>
+      </nav>
+      {% endif %}
+
+      {% if site.extra.links.other %}
+      <nav>
+        <h3>Links</h3>
+        <ul>
+          {% for link in site.extra.links.other %}
+          <li>
+            <a href="{{ link.url }}" rel="author me external"
+              ><i class="icon">{{ icon(link.icon) }}</i>{{ link.label }}</a
+            >
+          </li>
+          {% endfor %}
+        </ul>
+      </nav>
+
+    </div>
+    {% endif %}
+
+    {% include "colophon.html.jinja" %}
+  </div>
+
+  <div class="copyright">
+    <hr />
+
+    <p>
+      Designed, built, drawn, written <span class="amp">&amp;</span> &copy; {{
+      site.extra.copyright_from }}-{{ site.build_date|date("%Y") }}
+      <a href="/">{{ site.author }}</a>.
+      Powered by
+      <a href="https://github.com/dflock/Asguard">Asguard</a> and
+      <a href="https://getbootstrap.com/">Bootstrap</a>. Icons by
+      <a href="https://fontawesome.com/">Font Awesome</a>.
+    </p>
+  </div>

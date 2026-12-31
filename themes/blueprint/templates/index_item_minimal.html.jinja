@@ -1,0 +1,28 @@
+{% from "macros.html.jinja" import icon %}
+{# One post in a Listing, for Tags such as `til`. Tag URLs come with #21. #}
+<article class="index minimal">
+    <div class="title">
+        <div class="content-title">
+            <h2><a href="{{ post.url }}">{{ post.title }}</a></h2>
+        </div>
+    </div>
+
+    <div class="main">
+        <div class="article-sidebar">
+            {% include "article-sidebar-minimal.html.jinja" %}
+        </div>
+        <div class="article-content">
+            <p class="smallprint">{{ post.description }}</p>
+            <div class="tag-list-container">
+                <i class="icon">{{ icon('tags') }}</i>
+                <ul class="tag-list">
+                    {% for tag in post.tags|sort %}
+                    <li class="tag">
+                        <a{% if tag.url %} href="{{ tag.url }}"{% endif %}>{{ tag }}</a>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+    </div>
+</article>

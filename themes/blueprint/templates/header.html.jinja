@@ -1,0 +1,49 @@
+{% from "macros.html.jinja" import icon, amp %}
+<div class="brand-container">
+  <a href="/" class="brand">{{ site.title }}</a>
+</div>
+<nav>
+  <ul>
+  {% if site.extra.categories_on_menu %}
+    <li class="home-link">
+      <a href="/">
+        <i class="icon">{{ icon('home') }}</i>
+      </a>
+    </li>
+    {# Categories come with #21. #}
+    {% for cat in categories %}
+    <li {% if cat == category %} class="active" {% endif %}>
+      <a href="{{ cat.url }}">
+        <i class="icon">{% if cat == category %}{{ icon('category_active') }}{% else %}{{ icon('category') }}{% endif %}</i>
+        {{ amp(cat) }}
+      </a>
+    </li>
+    {% endfor %}
+  {% endif %}
+
+  {% if site.extra.pages_on_menu %}
+    {% for menu_page in pages %}
+    <li>
+      <a href="{{ menu_page.url }}">{{ menu_page.title }}</a>
+    </li>
+    {% endfor %}
+  {% endif %}
+
+  {% if site.extra.links.header %}
+    {% for link in site.extra.links.header %}
+    <li {% if link.url == page.url %} class="active" {% endif %}>
+      <a href="{{ link.url }}">
+        <i class="icon">{% if link.icon %}{{ icon(link.icon) }}{% endif %}</i>{{ link.label }}
+      </a>
+    </li>
+    {% endfor %}
+  {% endif %}
+  </ul>
+</nav>
+
+{% if site.extra.theme_switcher %}
+<div id="theme-toggle">
+  <i class="icon dark-theme" title="Switch to light mode">{{ icon('dark-theme') }}</i>
+  <i class="icon light-theme" title="Switch to dark mode">{{ icon('light-theme') }}</i>
+</div>
+{% endif %}

@@ -1,0 +1,38 @@
+{% extends "base.html.jinja" %}
+{# A Listing of posts. Its data (`articles_page`, `articles` and so on) comes
+   with #22. #}
+{% block title %}
+  {% if articles_page.has_previous() and articles_page.number > 1 %}
+    {{ site.extra.site_title }} &middot; {{ site.title }}, page {{ articles_page.number }}
+  {% else %}
+    {{ site.extra.site_title }} &middot; {{ site.title }}
+  {% endif %}
+{% endblock %}
+{% block description %}
+  {% if articles_page.has_previous() and articles_page.number > 1 %}
+    {{ site.extra.description }}, page {{ articles_page.number }}
+  {% else %}
+    {{ site.extra.description }}
+  {% endif %}
+{% endblock %}
+{% block content %}
+  {% if articles %}
+    {% for post in articles_page.object_list %}
+      {# The item template for the post's first Tag in `extra.index_templates`,
+         or else the default one. #}
+      {% set item = namespace(template="index_item_default.html.jinja") %}
+      {% for tag in post.tags|reverse %}
+        {% if site.extra.index_templates[tag] %}
+          {% set item.template = "index_item_" ~ site.extra.index_templates[tag] ~ ".html.jinja" %}
+        {% endif %}
+      {% endfor %}
+      {% include item.template %}
+      <hr />
+      {% if loop.last and (articles_page.has_previous() or not articles_page.has_previous() and loop.length > 1) %}
+        {% include 'pagination.html.jinja' %}
+      {% endif %}
+    {% endfor %}
+    {# For article #}
+  {% endif %}
+  {# If articles #}
+{% endblock content %}

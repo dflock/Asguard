@@ -148,7 +148,7 @@ fn build_writes_the_site() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
-        stdout.starts_with("Wrote 1 Page, copied 0 Static Files (0 already up to date) to "),
+        stdout.starts_with("Wrote 1 Page, copied 0 files (0 already up to date) to "),
         "{stdout}"
     );
     let html = std::fs::read_to_string(site.join("output/index.html")).unwrap();

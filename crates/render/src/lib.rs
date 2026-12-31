@@ -5,11 +5,16 @@ use acdc_converters_core::document_attribute_text;
 use acdc_converters_core::{
     Converter as _, Diagnostics, Options as ConverterOptions, Warning, WarningSource,
 };
-use acdc_converters_html::{Converter, RenderOptions};
+use acdc_converters_html::{Converter, HtmlVariant, RenderOptions};
 use acdc_parser::{AttributeValue, IncludeLoader, Options, ParseResult, SafeMode};
-use asguard_core::{cascade::PageAttributes, config::SiteConfig, parse::parser_options};
+use asguard_core::{
+    cascade::PageAttributes,
+    config::{self, SiteConfig},
+    parse::parser_options,
+};
 
 pub mod build;
+pub mod filters;
 pub mod layouts;
 
 /// The file the highlight CSS is written to, at the top of the Output Folder.
@@ -49,6 +54,10 @@ impl Processor {
             .embedded(true)
             .build();
         let converter = Converter::new(converter_options, with_highlighting(parser_options(site)))?;
+        let converter = match site.html_variant {
+            config::HtmlVariant::Standard => converter,
+            config::HtmlVariant::Semantic => converter.with_variant(HtmlVariant::Semantic)?,
+        };
         Ok(Self { converter })
     }
 

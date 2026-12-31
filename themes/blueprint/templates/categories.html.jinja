@@ -1,0 +1,35 @@
+{# Every Category. `categories`, each with its `name`, `url` and `count`,
+   comes with #21 and #22. #}
+{% extends "base.html.jinja" %} {% block title %}{{ site.title }} &middot; Categories{%
+endblock %} {% block description %}Everything on {{ site.title }}, organised by
+Category.{% endblock %} {% block content %}
+
+<article>
+
+    <div class="title">
+        <div class="content-title">
+            <h1>Categories</h1>
+        </div>
+    </div>
+
+    <div class="main tags">
+
+      <section class="content" itemprop="text articleBody">
+
+      <ul class="tag-list">
+        {% for category in categories|sort(attribute="name") %}
+        <li class="tag">
+          <i class="icon-tags"></i>
+          <a href="{{ category.url }}"
+            >{{ category }} <span>[{{ category.count }}]</span></a
+          >
+        </li>
+        {% endfor %}
+      </ul>
+
+
+      </section>
+    </div>
+  </article>
+
+{% endblock %}

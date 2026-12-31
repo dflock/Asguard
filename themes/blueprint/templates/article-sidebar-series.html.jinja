@@ -1,0 +1,17 @@
+{# Series come with #20. #}
+{% if post.series %}
+<nav class="series">
+    <h3>This post is part of a series:</h3>
+    <ol class="parts">
+    {% for part in post.series.all %}
+        <li {% if part.url == post.url %}class="active"{% endif %}>
+            {% if part.url == post.url %}
+            {{ part.title }}
+            {% else %}
+            <a href='{{ part.url }}'>{{ part.title }}</a>
+            {% endif %}
+        </li>
+    {% endfor %}
+    </ol>
+</nav>
+{% endif %}
