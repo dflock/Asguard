@@ -1,0 +1,67 @@
+{
+  "machine": {
+    "cpu": "Intel(R) Core(TM) i7-6700K CPU @ 4.00GHz",
+    "threads": 8,
+    "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+    "asguard": "19f1422",
+    "date": "2026-12-31"
+  },
+  "sites": {
+    "site clean": {
+      "pages": 69,
+      "runs": 10,
+      "wall_ms": 144.8,
+      "wall_median_ms": 186.3,
+      "peak_kib": 106624,
+      "phases_ms": {
+        "Site Model": 64.9,
+        "rendering": 55.6,
+        "copying": 7.7,
+        "build": 133.3,
+        "diagnostics": 1.1
+      }
+    },
+    "site rebuild": {
+      "pages": 69,
+      "runs": 10,
+      "wall_ms": 135.5,
+      "wall_median_ms": 139.9,
+      "peak_kib": 106060,
+      "phases_ms": {
+        "Site Model": 64.9,
+        "rendering": 55.8,
+        "copying": 0.4,
+        "build": 125.4,
+        "diagnostics": 1.1
+      }
+    },
+    "corpus clean": {
+      "pages": 17100,
+      "runs": 5,
+      "wall_ms": 4754.8,
+      "wall_median_ms": 4780.6,
+      "peak_kib": 1073220,
+      "phases_ms": {
+        "Site Model": 1895.2,
+        "rendering": 1243.8,
+        "copying": 15.2,
+        "build": 3379.2,
+        "diagnostics": 1190.5
+      }
+    },
+    "corpus rebuild": {
+      "pages": 17100,
+      "runs": 5,
+      "wall_ms": 4445.6,
+      "wall_median_ms": 4521.3,
+      "peak_kib": 1072860,
+      "phases_ms": {
+        "Site Model": 1861.8,
+        "rendering": 974.7,
+        "copying": 0.4,
+        "build": 3090.4,
+        "diagnostics": 1206.0
+      }
+    }
+  }
+}
