@@ -2,6 +2,8 @@
 
 **Milestone:** M1 · **Depends on:** none · **Plan:** §0 Content migration
 
+**Status:** implemented (2026-12-31) in `tools/migrate-pelican/` and run on the site's `asguard` branch, in the worktree `~/Projects/duncanlock.net-asguard`. Not committed there yet.
+
 ## Why
 
 Content stays portable AsciiDoc, so Pelican-isms are converted once rather than supported forever.
@@ -44,6 +46,24 @@ With those applied, all 132 posts get a title, a publication date and a slug; `s
 - **`site.toml`** also needs `theme = "themes/blueprint"`, `html_variant = "semantic"`, `highlight-style = "one-dark-pro"` in `[attributes]`, and an `[extra]` table translated from `pelicanconf.py` (`themes/blueprint/ASGUARD.md` lists the keys). `extra.author_email` is optional. The feed links go in `[profiles.publish.extra]`.
 - **The theme** moves from this repository's `themes/blueprint/` into the site's `themes/blueprint/`.
 - **The icon sprite sheet** is a theme Asset now (`themes/blueprint/static/images/icon_sheet.svg`), so `content/images/icons/icon_sheet.svg` and Pelican's build step for it can go, once nothing else links to it.
+
+## Done (2026-12-31)
+
+- **Run** on the site's `asguard` branch, made from `master` at `0189159`. It converted 136 Pages and 32 Partials. `asguard build` writes all 136 Pages with no errors. The only warnings are 17 heading levels, the 5 known unresolved references and 3 missing attributes: `{fn-subl}`, plus `{num_threads}` (a code span in a Partial) and `{content-goes-here}`. Those last two are literal braces in the text, not Pelican syntax, and Pelican showed them the same way.
+- **Output Folder** is `output-asguard/`, so Asguard and Pelican can both build the branch until the cutover. The site's `.gitignore` already covers it (`output**`).
+- **`:category:`** is dropped only when it's the name of the Page's own folder. The 24 `til/` and `thanks/` posts set `tech` or `home & garden`, which isn't their folder, so they keep it as `:page-category:`. That's right whichever folder rule #21 uses.
+- **`{filename}` links** become xrefs relative to the Page, Asciidoctor's rule. The one in a Partial (`micro.adoc`) is relative to the Page that includes it.
+- **`{static}`** is rewritten only in image and link targets (151). A `{static}` link to an `.adoc` file is a link to that Page, so it becomes an xref, like `{filename}`. Pelican made it a link to the Page's HTML. There are two: the blogroll post's link to the Blogroll page, and a link to the Better Figures post in `how-i-upgraded-this-website-to-pelican-33.adoc`. That second one had no `link:`, so it has always shown as raw text on the live site. The other mentions are prose about Pelican, so they're escaped to stay text. The ones in code blocks are left alone.
+- **The missing playlists** are on two draft reviews with empty `:setlist:`. Their includes get `opts=optional`, so they work once the playlist file exists.
+- **The outside includes** are snapshots in `content/includes/posts/…/`. `site.toml` ignores `includes/**/*.css` and `includes/**/*.sh`, because files in a Partial folder that aren't AsciiDoc would otherwise be published.
+- **`draft-posts`** isn't ignored: it's an empty folder, which git doesn't keep.
+- **`:setlist:`** values are left as they are, in their three forms; the template can handle them.
+- **Left for the author:**
+  - Three posts in the main working tree aren't committed, so they aren't on the branch: `state-of-asciidoc-ecosystem.adoc` and two TILs. Convert them with `--only` once they're there.
+  - `norse-mythology-by-neil-gaiman.adoc` sets `:author: Neil Gaiman`, so it's credited to him, as it was in Pelican.
+  - The stray `{static}/pages/blogroll-links.adoc` paragraph in `automatically-publishing-a-blogroll-from-an-opml-file.adoc` was a mistake; the author removed it on `master` (uncommitted), and it's removed on the branch too.
+  - The site's helper scripts (`new-post.sh`, `new-til.sh`, `new-gig.sh` and others) still write Pelican metadata.
+  - `content/images/icons/icon_sheet.svg` is still there.
 
 ## Done when
 
