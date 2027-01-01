@@ -229,15 +229,11 @@ fn run(site: &SiteConfig, site_dir: &Path, write: bool) -> Report {
 
     report.diagnostics.extend(shared.cascade.take_diagnostics());
     add_rendered(&mut report, per_page, rendered);
-    for (copy, diagnostic) in copied {
-        match copy {
-            Copied::Yes => report.copied += 1,
-            Copied::Unchanged => report.unchanged += 1,
-            Copied::Failed => {}
-        }
-        report.diagnostics.extend(diagnostic);
-    }
+    add_copied(&mut report, copied);
     dedupe(&mut report.diagnostics);
+    if site.strict {
+        found::make_strict(&mut report.diagnostics);
+    }
     report.timings.total = started.elapsed();
     report
 }
@@ -459,6 +455,18 @@ fn claim_urls(
             },
         )
         .collect()
+}
+
+/// Count the copies and add their diagnostics to `report`.
+fn add_copied(report: &mut Report, copied: Vec<(Copied, Option<Diagnostic>)>) {
+    for (copy, diagnostic) in copied {
+        match copy {
+            Copied::Yes => report.copied += 1,
+            Copied::Unchanged => report.unchanged += 1,
+            Copied::Failed => {}
+        }
+        report.diagnostics.extend(diagnostic);
+    }
 }
 
 /// Check every Page's xrefs, images and links (#15), and add the

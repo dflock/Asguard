@@ -41,6 +41,11 @@ struct Cli {
     #[arg(long, global = true, value_name = "LEVEL")]
     failure_level: Option<FailureLevel>,
 
+    /// Make recovered content, undefined attributes and unknown inline macros
+    /// errors. Turns on `strict` in `site.toml`.
+    #[arg(long, global = true)]
+    strict: bool,
+
     #[command(subcommand)]
     command: Command,
 }
@@ -175,6 +180,9 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let failure_level = cli.failure_level.unwrap_or(site.failure_level);
+    if cli.strict {
+        site.strict = true;
+    }
 
     match cli.command {
         Command::Config => match toml::to_string(&site) {

@@ -68,6 +68,28 @@ THEME_KEYS = {
 
 DATE_KEYS = {"date", "created", "modified", "updated"}
 
+# Attributes that are always defined: Asciidoctor's built-in ones that a
+# body might use, and the entries this script writes.
+BUILT_IN_ATTRIBUTES = {
+    # Character replacements.
+    "empty", "blank", "sp", "nbsp", "zwsp", "wj", "apos", "quot", "lsquo", "rsquo",
+    "ldquo", "rdquo", "deg", "plus", "brvbar", "vbar", "amp", "lt", "gt", "startsb",
+    "endsb", "caret", "asterisk", "tilde", "backslash", "backtick", "two-colons",
+    "two-semicolons", "cpp", "pp", "cxx",
+    # Document attributes.
+    "author", "authors", "email", "firstname", "middlename", "lastname", "authorinitials",
+    "revnumber", "revdate", "revremark", "doctitle", "docname", "docdir", "docfile",
+    "docfilesuffix", "doctype", "backend", "basebackend", "outfilesuffix", "docdate",
+    "doctime", "docyear", "docdatetime", "localdate", "localtime", "localyear",
+    "localdatetime", "imagesdir", "iconsdir", "user-home", "description", "keywords",
+    # Written by this script.
+    "page-pubdate", "page-gigdate", "page-draftdate", "page-aliases", "page-category",
+    "page-draft", "page-unlisted", "page-layout", "highlight-style",
+}
+
+# An attribute reference, such as `{name}`, that isn't escaped.
+ATTRIBUTE_REFERENCE = re.compile(r"(?<!\\)\{([\w][\w-]*)\}")
+
 # Includes that read outside the repository: copied in as snapshots.
 OUTSIDE_INCLUDES = {
     "/home/duncan/Projects/dillo-reader-mode-css/simple-readability.css": "simple-readability.css",
@@ -95,6 +117,9 @@ class Report:
         self.problems: list[str] = []
         # Each included file, and the Page that includes it.
         self.includers: dict[Path, Path] = {}
+        # Every attribute name something defines, so references to others
+        # can be escaped.
+        self.defined: set[str] = set(BUILT_IN_ATTRIBUTES)
 
     def count(self, what: str, n: int = 1) -> None:
         self.counts[what] = self.counts.get(what, 0) + n
@@ -294,7 +319,17 @@ def convert_line(page: Path, rel: Path, line: str, content: Path, report: Report
     if "{slug}" in line:
         report.count("{slug} to {page-slug}")
         line = line.replace("{slug}", "{page-slug}")
-    return line
+
+    # A reference to an attribute nothing defines is meant literally, as in
+    # `make -j {num_threads}`: Pelican showed it as written. Escape it, so
+    # Asguard shows it too, without a `missing-attribute` warning.
+    def undefined(match: re.Match[str]) -> str:
+        if match.group(1) in report.defined:
+            return match.group(0)
+        report.count("undefined attribute references escaped")
+        return "\\" + match.group(0)
+
+    return ATTRIBUTE_REFERENCE.sub(undefined, line)
 
 
 def check_static(rel: Path, url: str, content: Path, report: Report) -> None:
@@ -478,6 +513,19 @@ POSTS_ATTRIBUTES = """// Pelican gave posts its `article` template. Gig reviews 
 """
 
 
+def defined_attributes(content: Path) -> set[str]:
+    """Every attribute name an entry in the content defines, under its new
+    name, plus the built-in ones."""
+    defined = set(BUILT_IN_ATTRIBUTES)
+    defined |= set(RENAMED.values()) | {f"page-{key}" for key in THEME_KEYS}
+    for path in content.rglob("*.adoc"):
+        for line in path.read_text(errors="replace").split("\n"):
+            match = ATTRIBUTE_ENTRY.match(line)
+            if match:
+                defined.add(match.group(1).rstrip("!"))
+    return defined
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("site", type=Path, help="the site repository")
@@ -494,6 +542,7 @@ def main() -> int:
     content = site / "content"
     if args.only:
         report = Report()
+        report.defined = defined_attributes(content)
         for page in args.only:
             if page.suffix == ".html":
                 convert_html_page(page.resolve(), content, report)
@@ -509,6 +558,7 @@ def main() -> int:
         return 1
 
     report = Report()
+    report.defined = defined_attributes(content)
     pages = sorted(
         path
         for path in content.rglob("*.adoc")

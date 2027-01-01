@@ -253,6 +253,8 @@ fn inline_svgs_are_read_from_the_pages_folder_inside_the_site() {
 
 #[test]
 fn local_links_must_reach_something_published() {
+    // acdc doesn't parse `link:/files/My%20CV.pdf[CV]` as a link: a `%` in a
+    // `link:` target needs `++…++`.
     let site = site(
         "links",
         &[
@@ -263,7 +265,7 @@ fn local_links_must_reach_something_published() {
             (
                 "content/page.adoc",
                 "= Page\n\n\
-                 link:/files/My%20CV.pdf[CV] link:/blog/[] link:/blog[] link:blog/index.html#top[]\n\n\
+                 link:++/files/My%20CV.pdf++[CV] link:/blog/[] link:/blog[] link:blog/index.html#top[]\n\n\
                  link:/files/gone.pdf[] link:/blog/#nope[] link:mailto:me@example.com[] <<#here>>\n\n\
                  image::/images/a.png[link=/files/gone.zip]\n\n\
                  [[here]]\nlink:++#here++[] link:++#missing++[]\n",

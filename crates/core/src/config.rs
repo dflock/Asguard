@@ -81,6 +81,10 @@ pub enum HtmlVariant {
 
 /// A site's settings after the requested Profiles are applied.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "`publish_drafts`, `feeds`, `sitemap` and `strict` are independent `site.toml` switches"
+)]
 pub struct SiteConfig {
     /// The Profiles applied, in the order given. They are part of every
     /// Page's build key.
@@ -124,6 +128,9 @@ pub struct SiteConfig {
     pub max_total_include_bytes: u64,
     /// When diagnostics make the build fail. `--failure-level` overrides it.
     pub failure_level: FailureLevel,
+    /// Whether recovered content, undefined attributes and unknown inline
+    /// macros are errors rather than warnings. `--strict` turns it on.
+    pub strict: bool,
     /// Which HTML acdc writes for Pages.
     pub html_variant: HtmlVariant,
     /// How a URL with no explicit ending ends (see [`crate::urls`]).
@@ -294,6 +301,7 @@ struct Layer {
     sitemap: Option<Toggle>,
     includes: Option<Includes>,
     failure_level: Option<FailureLevel>,
+    strict: Option<bool>,
     html_variant: Option<HtmlVariant>,
     url_style: Option<UrlStyle>,
     page_url: Option<Spanned<String>>,
@@ -464,6 +472,7 @@ fn parse_in(
             .max_total_include_bytes
             .unwrap_or(DEFAULT_MAX_TOTAL_INCLUDE_BYTES),
         failure_level: resolved.failure_level.unwrap_or_default(),
+        strict: resolved.strict.unwrap_or_default(),
         html_variant: resolved.html_variant.unwrap_or_default(),
         url_style: resolved.url_style.unwrap_or_default(),
         page_url,
@@ -525,6 +534,7 @@ struct Resolved {
     sitemap: Option<Spanned<bool>>,
     max_total_include_bytes: Option<u64>,
     failure_level: Option<FailureLevel>,
+    strict: Option<bool>,
     html_variant: Option<HtmlVariant>,
     url_style: Option<UrlStyle>,
     page_url: Option<Spanned<String>>,
@@ -598,6 +608,9 @@ impl Resolved {
         }
         if layer.failure_level.is_some() {
             self.failure_level = layer.failure_level;
+        }
+        if layer.strict.is_some() {
+            self.strict = layer.strict;
         }
         if layer.html_variant.is_some() {
             self.html_variant = layer.html_variant;

@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use acdc_converters_core::{InlineTextTransform, visitor::is_non_content_block};
 use acdc_parser::{
-    ParseResult,
+    FormatKind, ParseResult,
     ast::{
         AttributesRef, BlockKind, BlockRef, ContentRef, DocumentRef, InlineKind, LocationRef,
         StructuralRef,
@@ -102,6 +102,9 @@ pub struct Page {
     pub links: Vec<Link>,
     /// Every image, block or inline, in document order.
     pub images: Vec<Image>,
+    /// Text that looks like an inline macro, which acdc left as text because
+    /// it doesn't know the name (#16).
+    pub unknown_macros: Vec<UnknownMacro>,
     /// The summary for Listings, Feeds and search.
     pub summary: Summary,
 }
@@ -198,6 +201,18 @@ pub struct Image {
     pub embedded: bool,
     /// Its `link=` target, unless that's `self` or `none`.
     pub link: Option<String>,
+    pub location: Location,
+}
+
+/// Text like `name:target[`, left as text because acdc doesn't know the
+/// macro `name`. Monospace spans aren't searched, since they're where
+/// people write about syntax.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct UnknownMacro {
+    /// The macro name, such as `pagelist`.
+    pub name: String,
+    /// The text up to and including `[`, such as `pagelist:blog[`.
+    pub text: String,
     pub location: Location,
 }
 
@@ -303,8 +318,73 @@ pub fn index_page(page: Parsed<'_>) -> Page {
         xrefs: walk.xrefs,
         links: walk.links,
         images: walk.images,
+        unknown_macros: walk.unknown_macros,
         summary,
         meta: page.meta,
+    }
+}
+
+/// Each `name:target[` or `name::target[` in `text`: its byte offset, the
+/// name and the text up to `[`. A name starts with a letter after a space or
+/// punctuation, not after a word character, `\`, `/`, `.` or `:`.
+fn macro_like(text: &str) -> Vec<(usize, &str, &str)> {
+    let bytes = text.as_bytes();
+    let mut found = Vec::new();
+    let mut start = 0;
+    while start < bytes.len() {
+        let preceded = start
+            .checked_sub(1)
+            .and_then(|before| bytes.get(before))
+            .is_some_and(|before| {
+                before.is_ascii_alphanumeric()
+                    || matches!(before, b'_' | b'-' | b'\\' | b'/' | b'.' | b':')
+            });
+        if !bytes[start].is_ascii_alphabetic() || preceded {
+            start += 1;
+            continue;
+        }
+        let mut end = start;
+        while end < bytes.len()
+            && (bytes[end].is_ascii_alphanumeric() || matches!(bytes[end], b'_' | b'-'))
+        {
+            end += 1;
+        }
+        let name = &text[start..end];
+        let mut at = end;
+        if bytes.get(at) == Some(&b':') {
+            at += 1;
+            if bytes.get(at) == Some(&b':') {
+                at += 1;
+            }
+            while at < bytes.len()
+                && !bytes[at].is_ascii_whitespace()
+                && !matches!(bytes[at], b'[' | b']')
+            {
+                at += 1;
+            }
+            if bytes.get(at) == Some(&b'[') {
+                found.push((start, name, &text[start..=at]));
+                start = at + 1;
+                continue;
+            }
+        }
+        start = end.max(start + 1);
+    }
+    found
+}
+
+/// Move `place` past `before`, the text between it and a match.
+fn shift(place: &mut Place, before: &str) {
+    let newlines = before.matches('\n').count();
+    let tail = before.rsplit('\n').next().unwrap_or(before);
+    let width = u32::try_from(tail.chars().count()).unwrap_or(u32::MAX);
+    if newlines == 0 {
+        place.column = place.column.map(|column| column.saturating_add(width));
+    } else {
+        place.line = place
+            .line
+            .map(|line| line.saturating_add(u32::try_from(newlines).unwrap_or(u32::MAX)));
+        place.column = Some(width.saturating_add(1));
     }
 }
 
@@ -340,6 +420,9 @@ struct Walk<'doc, 'l> {
     xrefs: Vec<Xref>,
     links: Vec<Link>,
     images: Vec<Image>,
+    unknown_macros: Vec<UnknownMacro>,
+    /// How many monospace spans the walk is inside.
+    monospace: usize,
     /// Where each discrete heading starts, to tell its anchor apart.
     discrete: Vec<Place>,
 }
@@ -352,6 +435,8 @@ impl<'doc, 'l> Walk<'doc, 'l> {
             xrefs: Vec::new(),
             links: Vec::new(),
             images: Vec::new(),
+            unknown_macros: Vec::new(),
+            monospace: 0,
             discrete: Vec::new(),
         }
     }
@@ -452,7 +537,28 @@ impl<'doc, 'l> Walk<'doc, 'l> {
                     image.options().contains("inline"),
                     node.location(),
                 ),
-                InlineKind::Formatted(span) => self.content(Some(span.content())),
+                InlineKind::Formatted(span) => {
+                    let monospace = span.kind() == FormatKind::Monospace;
+                    self.monospace += usize::from(monospace);
+                    self.content(Some(span.content()));
+                    self.monospace -= usize::from(monospace);
+                }
+                InlineKind::Plain(text) if self.monospace == 0 && !text.is_escaped() => {
+                    // A missing include leaves its directive as text, and is
+                    // reported as `include-not-found` already.
+                    let found = macro_like(text.text())
+                        .into_iter()
+                        .filter(|(_, name, _)| *name != "include");
+                    for (offset, name, found) in found {
+                        let mut location = (self.locate)(node.location());
+                        shift(&mut location.place, &text.text()[..offset]);
+                        self.unknown_macros.push(UnknownMacro {
+                            name: name.to_owned(),
+                            text: found.to_owned(),
+                            location,
+                        });
+                    }
+                }
                 _ => {}
             }
         }

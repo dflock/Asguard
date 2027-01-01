@@ -13,6 +13,9 @@
 //!   published `index.html`. On a Page, a `#fragment` must be one of its IDs.
 //!   Links with a scheme, such as `https:` or `mailto:`, aren't checked.
 //!
+//! Text that looks like an inline macro acdc doesn't know, such as
+//! `pagelist:blog[]`, is a warning (#16).
+//!
 //! A published Page that links to a Draft that isn't published is an error.
 //! Drafts are checked too, but their links to other Drafts aren't errors.
 
@@ -101,6 +104,9 @@ impl<'a> Validator<'a> {
         }
         for image in &page.images {
             out.extend(self.image(page, image, published));
+        }
+        for found in &page.unknown_macros {
+            out.push(unknown_macro(&found.name, &found.text, &found.location));
         }
         for link in &page.links {
             out.extend(self.url(
@@ -286,6 +292,32 @@ impl<'a> Validator<'a> {
             self.urls.get(&index).copied()
         })
     }
+}
+
+/// The warning for text that looks like an inline macro acdc doesn't know,
+/// or a block macro that isn't on a line of its own.
+fn unknown_macro(name: &str, text: &str, location: &Location) -> Diagnostic {
+    let block = text.contains("::") && matches!(name, "image" | "video" | "audio" | "toc");
+    let diagnostic = if block {
+        Diagnostic::new(
+            Severity::Warning,
+            "unknown-inline-macro",
+            format!("`{text}…]` is a block macro inside a paragraph, so it's shown as text"),
+        )
+        .with_advice(
+            "put it on a line of its own, after a blank line, a block title or block attributes. A block title has to fit on one line",
+        )
+    } else {
+        Diagnostic::new(
+            Severity::Warning,
+            "unknown-inline-macro",
+            format!("`{text}…]` looks like an inline macro, but acdc has no `{name}` macro, so it's shown as text"),
+        )
+        .with_advice(format!(
+            "check the name for a typo, or write `+{text}…]+` to show it as text"
+        ))
+    };
+    placed(diagnostic, location)
 }
 
 /// The diagnostic for an xref that doesn't resolve.

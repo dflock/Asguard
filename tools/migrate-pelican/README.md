@@ -25,6 +25,7 @@ It refuses to run a second time on a site with a `site.toml`, apart from `--only
   - `{static}/…` in image and link targets becomes `/…`, and `{slug}` becomes `{page-slug}`. Both targets are checked to exist.
   - A `{static}` link to an `.adoc` file links to that Page, so it becomes an `xref:` too.
   - Other `{static}` and `{filename}` text outside verbatim blocks is prose about Pelican, so it's escaped (`\{static}`) to keep it as text.
+  - A reference to an attribute that nothing defines is meant literally, as in `make -j {num_threads}`, so it's escaped too (`\{num_threads}`). Pelican showed it as written. "Defines" means any attribute entry in the content, the entries the script writes, `site.toml`'s attributes, or one of Asciidoctor's built-in attributes. A reference to an attribute defined later in the same file, such as `{fn-subl}`, isn't escaped: Asguard reports it as `missing-attribute`, because it's a real mistake.
   - Listing, literal, passthrough and comment blocks are left alone.
 - **Includes:**
   - The two that read outside the repository are copied into `content/includes/` as snapshots, and `site.toml` ignores those copies so they aren't published.

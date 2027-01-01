@@ -283,6 +283,33 @@ impl Diagnostic {
     }
 }
 
+/// The codes that strict mode (`--strict`, `strict` in `site.toml`) makes
+/// errors: undefined attributes, unknown inline macros, and acdc's warnings
+/// for recovered content, the kinds acdc's `ParseResult::source_recovery`
+/// counts, at the pin. Include problems are errors already.
+pub const STRICT_CODES: &[&str] = &[
+    "missing-attribute",
+    "unknown-inline-macro",
+    "content-recovery",
+    "conditional-error",
+    "unsupported-counter",
+    "unterminated-delimited-block",
+    "unterminated-table",
+    "table-unknown-format",
+    "table-incomplete-row",
+    "table-cell-overflow",
+    "table-column-count",
+];
+
+/// Make the diagnostics in [`STRICT_CODES`] errors.
+pub fn make_strict(diagnostics: &mut [Diagnostic]) {
+    for diagnostic in diagnostics {
+        if STRICT_CODES.contains(&diagnostic.code.as_str()) {
+            diagnostic.severity = Severity::Error;
+        }
+    }
+}
+
 /// The diagnostics from parsing a Page: acdc's warnings, in order.
 #[must_use]
 pub fn diagnostics(parsed: &ParseResult, tree: &IncludeTree) -> Vec<Diagnostic> {
