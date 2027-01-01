@@ -44,6 +44,7 @@ Diagnostics go to standard error, as for `asguard build`. The JSON is written ev
       "tags": ["rust", "web"],
       "keywords": ["rust", "web"],
       "attributes": { "pubdate": "2020-04-28 09:30", "relative-src-path": "posts/first.adoc", "series": "intro" },
+      "collection": null,
       "word_count": 5,
       "reading_minutes": 1
     }
@@ -82,6 +83,7 @@ The output is pretty-printed with two-space indents.
 | `tags` | array of strings | The Tags as written: `:page-tags:` split at commas, or else the keywords |
 | `keywords` | array of strings | `:keywords:`, split at commas |
 | `attributes` | object of strings | Every `page-*` attribute, without the prefix ([Page metadata](page-metadata.md)) |
+| `collection` | string or `null` | The name of the Collection the Page is in ([`site.toml`](site-toml.md#collections)) |
 | `word_count` | integer | The Page's Word Count ([Word Count](layouts.md#word-count)) |
 | `reading_minutes` | integer | Minutes to read it at `words_per_minute`, rounded up: at least 1 when the Page has any words |
 
@@ -92,4 +94,4 @@ There's no single `date`: a script that wants one uses `pubdate`, or else `draft
 - Adding a field keeps `schema`. Scripts should ignore fields they don't know.
 - Removing or renaming a field, or changing its type or meaning, bumps `schema`.
 
-Planned additions, which keep schema 1: `collection` (#19), and `category` and Tag slugs (#21).
+Planned additions, which keep schema 1: `category` and Tag slugs (#21).

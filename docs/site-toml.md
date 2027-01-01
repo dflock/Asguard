@@ -1,6 +1,6 @@
 # `site.toml`
 
-A site has one `site.toml`, in the Site Directory (`--site <DIR>`, default the current directory), usually the root of the site's repository. Includes can read any file inside the Site Directory, symlinks resolved, and nothing outside it. An unknown key is an error, reported with its line and column. Later issues add their own settings (Collections, Listings, Menus, Redirect Rules).
+A site has one `site.toml`, in the Site Directory (`--site <DIR>`, default the current directory), usually the root of the site's repository. Includes can read any file inside the Site Directory, symlinks resolved, and nothing outside it. An unknown key is an error, reported with its line and column. Later issues add their own settings (Listings, Menus, Redirect Rules).
 
 ## Settings
 
@@ -27,6 +27,7 @@ A site has one `site.toml`, in the Site Directory (`--site <DIR>`, default the c
 | `url_style` | string | `indexify` | How a URL ends when its pattern gives no ending: `indexify` (`/guide/install/`), `html` (`/guide/install.html`) or `drop` (`/guide/install`). See `docs/urls.md`. |
 | `page_url` | string | `/{folder}/{slug}` | The URL pattern for Pages outside a Collection. See `docs/urls.md`. |
 | `static_urls` | table | empty | Static File URLs that aren't their paths: a file, or a folder ending in `/`, to a root-relative URL. A Profile's table replaces this one. See `docs/urls.md`. |
+| `collections.<name>` | table | none | A Collection: the Pages under one folder, with their own URL pattern and order. See "Collections" below. Not in a Profile. |
 | `extra` | table | empty | Settings for the Theme, which layouts see as `site.extra`. Asguard doesn't read them. A Profile's `extra` replaces the same top-level keys. See `docs/layouts.md`. |
 | `attributes` | table | empty | AsciiDoc attributes for every Page. `_attributes.adoc` files and documents can override them; see `docs/attributes.md`. |
 | `profiles.<name>` | table | none | A Profile (below). |
@@ -42,9 +43,21 @@ Asguard sets some attributes itself, and documents can't change them:
 
 These names can't be set in `site.toml`, nor can the built-in page attributes (`page-url` and others), `allow-uri-read` or `skip-front-matter`. Asguard also sets these defaults, which a site or document can change: `attribute-missing=warn`, `docinfo=shared` and, with highlighting, `source-highlighter=giallo` and `highlight-css=class`.
 
+## Collections
+
+A Collection is every Page under one folder of the Content Folder, at any depth, such as a blog's posts. Its Pages take their URLs from its `permalink` instead of `page_url`, and the Site Model keeps them in its `sort` order:
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `folder` | string | required | The folder in the Content Folder, such as `posts` or `posts/`. It must exist. Two Collections can't share Pages, so neither folder can be inside the other. |
+| `permalink` | string | required | The URL pattern for its Pages. It can use `{year}`, `{month}`, `{day}` and `{collection}` as well as `page_url`'s placeholders. See `docs/urls.md`. |
+| `sort` | string | `pubdate` | The date its Pages are sorted by, newest first: `pubdate`, `draftdate` or `revdate`. Pages without that date come last, in path order. |
+
+A name uses lowercase letters, digits, `-` and `_`, and starts with a letter or digit. Templates see it as `page.collection`. Collections are the same in every build, so a Profile can't set them. Feeds and archives for a Collection come later (#23, #22).
+
 ## Profiles
 
-A Profile is a `[profiles.<name>]` table that holds any of the settings above except `profiles`. Its `attributes` are locked: a document can't override them. A name uses lowercase letters, digits, `-` and `_`, and starts with a letter or digit.
+A Profile is a `[profiles.<name>]` table that holds any of the settings above except `profiles` and `collections`. Its `attributes` are locked: a document can't override them. A name uses lowercase letters, digits, `-` and `_`, and starts with a letter or digit.
 
 `--profile a,b` (or `-p a -p b`) applies the Profiles in the order given, on top of the base settings:
 
@@ -74,6 +87,10 @@ url_style = "html"
 [static_urls]
 "extras/" = "/"
 "extras/keybase.txt" = "/.well-known/keybase.txt"
+
+[collections.blog]
+folder = "posts"
+permalink = "/blog/{year}/{month}/{day}/{slug}/"
 
 [feeds]
 enabled = false

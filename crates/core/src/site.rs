@@ -18,7 +18,11 @@
 //! - the files the Page included;
 //! - the summary: which blocks it is, and its plain text.
 
-use std::path::{Path, PathBuf};
+use std::{
+    cmp::Reverse,
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use acdc_converters_core::{InlineTextTransform, visitor::is_non_content_block};
 use acdc_parser::{
@@ -31,6 +35,7 @@ use acdc_parser::{
 use serde::Serialize;
 
 use crate::{
+    collections::{Collection, SortKey},
     diagnostics::{IncludeTree, Place},
     meta::PageMeta,
     urls::Url,
@@ -48,6 +53,11 @@ pub struct SiteModel {
     pub pages: Vec<Page>,
     /// The Static Files and the Theme's Assets.
     pub static_files: Vec<StaticFile>,
+    /// Each Collection's Pages by source, Drafts included, in its `sort`
+    /// order: newest first, then Pages without that date, each in path
+    /// order. Set by [`SiteModel::sort_collections`].
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub collections: BTreeMap<String, Vec<PathBuf>>,
 }
 
 impl SiteModel {
@@ -58,6 +68,44 @@ impl SiteModel {
             .binary_search_by(|page| page.source.as_path().cmp(source))
             .ok()
             .and_then(|index| self.pages.get(index))
+    }
+
+    /// Put each Collection's Pages in its `sort` order. Call it once the
+    /// Site Model has all its Pages.
+    pub fn sort_collections(&mut self, collections: &BTreeMap<String, Collection>) {
+        self.collections = collections
+            .iter()
+            .map(|(name, collection)| {
+                let mut pages: Vec<&Page> = self
+                    .pages
+                    .iter()
+                    .filter(|page| page.meta.collection.as_deref() == Some(name.as_str()))
+                    .collect();
+                // Newest first; `None` sorts after every date. Ties stay in
+                // path order, since the sort is stable.
+                pages.sort_by_key(|page| {
+                    let meta = &page.meta;
+                    let date = match collection.sort {
+                        SortKey::Pubdate => meta.pubdate.as_ref(),
+                        SortKey::Draftdate => meta.draftdate.as_ref(),
+                        SortKey::Revdate => meta.revdate.as_ref(),
+                    };
+                    Reverse(date.map(jiff::ZonedDateTime::timestamp))
+                });
+                let sources = pages.iter().map(|page| page.source.clone()).collect();
+                (name.clone(), sources)
+            })
+            .collect();
+    }
+
+    /// The Pages of the Collection `name`, in its `sort` order, Drafts
+    /// included.
+    pub fn collection(&self, name: &str) -> impl Iterator<Item = &Page> {
+        self.collections
+            .get(name)
+            .into_iter()
+            .flatten()
+            .filter_map(|source| self.page(source))
     }
 
     /// The Pages that will be published: Drafts only when `publish_drafts`

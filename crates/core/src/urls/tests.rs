@@ -3,8 +3,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{Pattern, Url, UrlRules, UrlStyle, check_static_url};
-use crate::meta::PageMeta;
+use jiff::civil::date;
+
+use super::{PageUrlError, Pattern, Url, UrlRules, UrlStyle, check_static_url};
+use crate::{
+    collections::{Collection, SortKey},
+    meta::PageMeta,
+};
 
 fn meta(slug: &str, attributes: &[(&str, &str)]) -> PageMeta {
     PageMeta {
@@ -25,6 +30,8 @@ fn meta(slug: &str, attributes: &[(&str, &str)]) -> PageMeta {
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect(),
+        collection: None,
+        url_date: None,
     }
 }
 
@@ -33,7 +40,7 @@ fn rules(style: UrlStyle, page_url: &str, static_urls: &[(&str, &str)]) -> UrlRu
         .iter()
         .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
         .collect();
-    UrlRules::new(style, page_url, &static_urls).unwrap()
+    UrlRules::new(style, page_url, &static_urls, &BTreeMap::new()).unwrap()
 }
 
 fn url(href: &str, output: &str) -> Url {
@@ -112,8 +119,13 @@ fn placeholders_come_from_the_page() {
             .unwrap(),
         url("/pages/stats.html", "pages/stats.html")
     );
-    let by_attribute =
-        super::UrlRules::new(UrlStyle::Html, "/people/{Github}", &BTreeMap::new()).unwrap();
+    let by_attribute = UrlRules::new(
+        UrlStyle::Html,
+        "/people/{Github}",
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+    )
+    .unwrap();
     assert_eq!(
         by_attribute
             .page(
@@ -126,13 +138,15 @@ fn placeholders_come_from_the_page() {
     assert_eq!(
         by_attribute
             .page(Path::new("thanks.adoc"), &meta("thanks", &[]))
-            .unwrap_err(),
+            .unwrap_err()
+            .to_string(),
         "`page_url` uses `{github}`, but this Page doesn't set `:page-github:`"
     );
     assert_eq!(
         rules
             .page(Path::new("x.adoc"), &meta("../up", &[]))
-            .unwrap_err(),
+            .unwrap_err()
+            .to_string(),
         "the URL `/../up` has an empty, `.` or `..` segment"
     );
 }
@@ -165,11 +179,86 @@ fn bad_patterns_are_refused() {
         ),
         (
             "/{year}/{slug}",
-            "`{year}` is for a Collection's permalink, which Asguard doesn't support yet",
+            "`{year}` only works in a Collection's `permalink`",
+        ),
+        (
+            "/{Collection}/{slug}",
+            "`{collection}` only works in a Collection's `permalink`",
         ),
     ] {
         assert_eq!(Pattern::new(pattern).unwrap_err(), message, "{pattern}");
     }
+    assert!(Pattern::permalink("/{collection}/{year}/{slug}").is_ok());
+}
+
+/// The blog, as the author's site has it, in `style`.
+fn blog(style: UrlStyle, permalink: &str) -> UrlRules {
+    let collections = BTreeMap::from([(
+        "blog".to_owned(),
+        Collection {
+            folder: "posts".to_owned(),
+            permalink: permalink.to_owned(),
+            sort: SortKey::Pubdate,
+        },
+    )]);
+    UrlRules::new(style, "/{folder}/{slug}", &BTreeMap::new(), &collections).unwrap()
+}
+
+/// A Page in the blog, dated as written.
+fn post(slug: &str, written: Option<jiff::civil::Date>) -> PageMeta {
+    PageMeta {
+        collection: Some("blog".to_owned()),
+        url_date: written,
+        ..meta(slug, &[])
+    }
+}
+
+#[test]
+fn a_collection_page_uses_the_permalink_and_its_date() {
+    let rules = blog(UrlStyle::Html, "/blog/{year}/{month}/{day}/{slug}/");
+    assert_eq!(
+        rules
+            .page(
+                Path::new("posts/hello.adoc"),
+                &post("hello-world", Some(date(2024, 1, 4)))
+            )
+            .unwrap(),
+        url(
+            "/blog/2024/01/04/hello-world/",
+            "blog/2024/01/04/hello-world/index.html"
+        )
+    );
+    // Outside the Collection, `page_url` still applies.
+    assert_eq!(
+        page(&rules, "pages/about.adoc"),
+        url("/pages/about.html", "pages/about.html")
+    );
+}
+
+#[test]
+fn in_a_collection_folder_is_below_the_collections_folder() {
+    let rules = blog(UrlStyle::Indexify, "/{collection}/{folder}/{slug}");
+    let url = |source: &str| {
+        rules
+            .page(Path::new(source), &post("p", None))
+            .unwrap()
+            .href
+    };
+    assert_eq!(url("posts/tech/rust/p.adoc"), "/blog/tech/rust/p/");
+    assert_eq!(url("posts/p.adoc"), "/blog/p/");
+}
+
+#[test]
+fn a_dated_permalink_needs_a_date() {
+    let rules = blog(UrlStyle::Indexify, "/blog/{year}/{slug}");
+    assert_eq!(
+        rules
+            .page(Path::new("posts/p.adoc"), &post("p", None))
+            .unwrap_err(),
+        PageUrlError::Undated {
+            collection: "blog".to_owned()
+        }
+    );
 }
 
 #[test]

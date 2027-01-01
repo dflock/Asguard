@@ -17,6 +17,7 @@ use jiff::{
 use serde::{Serialize, Serializer};
 
 use crate::{
+    collections::date_prefix,
     config::SiteConfig,
     diagnostics::{Diagnostic, Severity},
 };
@@ -34,7 +35,8 @@ pub struct PageMeta {
     /// From the header's author line or `:author:`, or else the site's
     /// `author`.
     pub authors: Vec<Author>,
-    /// `:page-slug:`, or the file name without its extension.
+    /// `:page-slug:`, or the file name without its extension. In a
+    /// Collection, a date at the start of the file name isn't part of it.
     pub slug: String,
     /// `:description:`.
     pub description: Option<String>,
@@ -45,7 +47,8 @@ pub struct PageMeta {
     /// `:page-draftdate:`, in the site time zone.
     #[serde(serialize_with = "rfc3339")]
     pub draftdate: Option<ZonedDateTime>,
-    /// `:page-pubdate:`, in the site time zone.
+    /// `:page-pubdate:`, in the site time zone. In a Collection, a date at
+    /// the start of the file name is the default, at midnight.
     #[serde(serialize_with = "rfc3339")]
     pub pubdate: Option<ZonedDateTime>,
     /// `revdate`, from `:revdate:` or the revision line, in the site time zone.
@@ -62,6 +65,14 @@ pub struct PageMeta {
     /// Every `page-*` attribute at the end of the header, without the prefix
     /// (`:page-layout: review` is `layout`).
     pub attributes: BTreeMap<String, String>,
+    /// The name of the Collection the Page is in, from where it is, not its
+    /// header.
+    pub collection: Option<String>,
+    /// The date a Collection's `permalink` uses, as it's written: the
+    /// pubdate's, or a Draft's draftdate's. Not in the site time zone, so
+    /// `2024-01-04 00:32:59+00:00` is the 4th.
+    #[serde(skip)]
+    pub url_date: Option<Date>,
 }
 
 /// One author.
@@ -85,14 +96,15 @@ pub(crate) fn rfc3339<S: Serializer>(
 }
 
 /// Read the metadata of `doc`, the parse of the Page at `page`. `source` is
-/// the Page's text, used to locate problems. Problems with dates come back as
-/// diagnostics.
+/// the Page's text, used to locate problems. `collection` is the name of the
+/// Collection the Page is in. Problems with dates come back as diagnostics.
 #[must_use]
 pub fn page_meta(
     doc: DocumentRef<'_>,
     page: &Path,
     source: &str,
     site: &SiteConfig,
+    collection: Option<&str>,
 ) -> (PageMeta, Vec<Diagnostic>) {
     let attributes = doc.attributes();
     let text = |name: &str| {
@@ -126,8 +138,28 @@ pub fn page_meta(
         }
     };
     let draftdate = date("page-draftdate");
-    let pubdate = date("page-pubdate");
+    let mut pubdate = date("page-pubdate");
     let revdate = date("revdate");
+    // The dates as written, for permalinks.
+    let written = |name: &str, parsed: Option<&ZonedDateTime>| {
+        parsed
+            .and(text(name))
+            .and_then(|value| written_date(&value))
+    };
+    let draft = is_set(attributes, "page-draft");
+    let mut url_date = written("page-pubdate", pubdate.as_ref()).or_else(|| {
+        draft
+            .then(|| written("page-draftdate", draftdate.as_ref()))
+            .flatten()
+    });
+    let stem = file_stem(page);
+    let prefix = collection.and_then(|_| date_prefix(&stem));
+    if let Some((prefixed, _)) = prefix
+        && pubdate.is_none()
+    {
+        pubdate = prefixed.to_zoned_datetime(tz.clone()).ok();
+        url_date = Some(prefixed);
+    }
 
     diagnostics.extend(
         date_order(draftdate.as_ref(), pubdate.as_ref(), revdate.as_ref())
@@ -143,7 +175,10 @@ pub fn page_meta(
     let meta = PageMeta {
         title: title(doc),
         authors: authors(doc, site),
-        slug: text("page-slug").unwrap_or_else(|| file_stem(page)),
+        slug: text("page-slug").unwrap_or_else(|| match prefix {
+            Some((_, rest)) => rest.to_owned(),
+            None => stem.clone(),
+        }),
         description: text("description"),
         keywords,
         tags,
@@ -152,9 +187,11 @@ pub fn page_meta(
         revdate,
         revnumber: text("revnumber"),
         revremark: text("revremark"),
-        draft: is_set(attributes, "page-draft"),
+        draft,
         unlisted: is_set(attributes, "page-unlisted"),
         attributes: page_attributes(attributes),
+        collection: collection.map(str::to_owned),
+        url_date,
     };
     (meta, diagnostics)
 }
@@ -324,6 +361,17 @@ pub fn parse_date(value: &str, tz: &TimeZone) -> Result<ZonedDateTime, String> {
             .to_zoned_datetime(tz.clone())
             .map_err(|err| format!("{err}")),
     }
+}
+
+/// The date part of a date [`parse_date`] accepts, as it's written, before
+/// any offset moves it into the site time zone.
+#[must_use]
+pub fn written_date(value: &str) -> Option<Date> {
+    let value = value.trim();
+    let date_part = value
+        .find([' ', 'T'])
+        .map_or(value, |index| &value[..index]);
+    parse_civil_date(date_part).ok()
 }
 
 fn number<T: std::str::FromStr>(

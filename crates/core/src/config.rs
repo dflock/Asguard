@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use toml::Spanned;
 
 use crate::{
+    collections::{Collection, SortKey},
     diagnostics::FailureLevel,
     urls::{DEFAULT_PAGE_URL, Pattern, UrlStyle, check_static_url},
 };
@@ -147,6 +148,10 @@ pub struct SiteConfig {
     /// to a root-relative URL.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub static_urls: BTreeMap<String, String>,
+    /// The Collections, by name (see [`crate::collections`]). No two hold
+    /// the same Page.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub collections: BTreeMap<String, Collection>,
     /// Site attributes from the base `[attributes]` table. Documents can
     /// override them.
     pub attributes: BTreeMap<String, Attribute>,
@@ -190,6 +195,16 @@ impl SiteConfig {
             into.insert(name, value);
         }
         Ok(())
+    }
+
+    /// The Collection that holds the Page at `source`, a path in the Content
+    /// Folder, and its name.
+    #[must_use]
+    pub fn collection_of(&self, source: &Path) -> Option<(&str, &Collection)> {
+        self.collections
+            .iter()
+            .find(|(_, collection)| collection.holds(source))
+            .map(|(name, collection)| (name.as_str(), collection))
     }
 
     /// The site time zone. `timezone` was checked when the file was loaded.
@@ -313,6 +328,8 @@ struct Layer {
     url_style: Option<UrlStyle>,
     page_url: Option<Spanned<String>>,
     static_urls: Option<StaticUrlTable>,
+    /// Only allowed in the base layer.
+    collections: Option<Spanned<CollectionTable>>,
     #[serde(default)]
     attributes: BTreeMap<Spanned<String>, RawAttribute>,
     #[serde(default)]
@@ -325,6 +342,18 @@ struct Layer {
 #[serde(deny_unknown_fields)]
 struct Toggle {
     enabled: Option<Spanned<bool>>,
+}
+
+/// `[collections]` as written.
+type CollectionTable = BTreeMap<Spanned<String>, RawCollection>;
+
+/// One `[collections.<name>]` table as written.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCollection {
+    folder: Spanned<String>,
+    permalink: Spanned<String>,
+    sort: Option<SortKey>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -403,32 +432,11 @@ fn parse_in(
     reserved_attribute(&base.attributes).map_err(|(s, m)| error(Some(s), m))?;
 
     let defined = profile_layers(base.profiles.take()).map_err(|(s, m)| error(Some(s), m))?;
+    let raw_collections = base.collections.take();
 
     let mut resolved = Resolved::default();
     resolved.apply_base(base);
-    for name in profiles {
-        if name == DRAFT_PROFILE {
-            resolved.publish_drafts = true;
-            resolved
-                .locked_attributes
-                .insert(DRAFT_PROFILE.to_owned(), Attribute::Set(String::new()));
-        }
-        match defined.get(name) {
-            Some(layer) => resolved.apply_profile(layer.clone()),
-            None if name == DRAFT_PROFILE => {}
-            None => {
-                let mut known: Vec<String> = defined.into_keys().collect();
-                if !known.iter().any(|known| known == DRAFT_PROFILE) {
-                    known.push(DRAFT_PROFILE.to_owned());
-                    known.sort();
-                }
-                return Err(ConfigError::UnknownProfile {
-                    name: name.clone(),
-                    known,
-                });
-            }
-        }
-    }
+    resolved.apply_profiles(profiles, defined)?;
 
     let Some(title) = resolved.title else {
         return Err(error(None, "`title` is required".to_owned()));
@@ -456,6 +464,9 @@ fn parse_in(
     };
     let page_url = page_url(resolved.page_url.take()).map_err(|(s, m)| error(s, m))?;
     let static_urls = static_urls(resolved.static_urls.take()).map_err(|(s, m)| error(s, m))?;
+    let content_dir = site_dir.map(|dir| dir.join(&content));
+    let collections =
+        collections(raw_collections, content_dir.as_deref()).map_err(|(s, m)| error(s, m))?;
     let feeds = needs_url(resolved.feeds, url.as_ref(), "feeds").map_err(|(s, m)| error(s, m))?;
     let sitemap =
         needs_url(resolved.sitemap, url.as_ref(), "sitemap").map_err(|(s, m)| error(s, m))?;
@@ -487,6 +498,7 @@ fn parse_in(
         url_style: resolved.url_style.unwrap_or_default(),
         page_url,
         static_urls,
+        collections,
         attributes: resolved.attributes,
         locked_attributes: resolved.locked_attributes,
         soft_attributes: BTreeMap::new(),
@@ -506,6 +518,15 @@ fn profile_layers(
                     name.span(),
                     format!(
                         "Profile name `{}` must start with a lowercase letter or digit and use only lowercase letters, digits, `-` and `_`",
+                        name.get_ref()
+                    ),
+                ));
+            }
+            if let Some(collections) = &layer.collections {
+                return Err((
+                    collections.span(),
+                    format!(
+                        "`collections` can't be set inside the Profile `{}`; Collections are the same in every build",
                         name.get_ref()
                     ),
                 ));
@@ -556,6 +577,37 @@ struct Resolved {
 }
 
 impl Resolved {
+    /// Apply the Profiles `profiles` names, in order, from those `defined`.
+    fn apply_profiles(
+        &mut self,
+        profiles: &[String],
+        defined: BTreeMap<String, Layer>,
+    ) -> Result<(), ConfigError> {
+        for name in profiles {
+            if name == DRAFT_PROFILE {
+                self.publish_drafts = true;
+                self.locked_attributes
+                    .insert(DRAFT_PROFILE.to_owned(), Attribute::Set(String::new()));
+            }
+            match defined.get(name) {
+                Some(layer) => self.apply_profile(layer.clone()),
+                None if name == DRAFT_PROFILE => {}
+                None => {
+                    let mut known: Vec<String> = defined.into_keys().collect();
+                    if !known.iter().any(|known| known == DRAFT_PROFILE) {
+                        known.push(DRAFT_PROFILE.to_owned());
+                        known.sort();
+                    }
+                    return Err(ConfigError::UnknownProfile {
+                        name: name.clone(),
+                        known,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn apply_base(&mut self, mut layer: Layer) {
         let attributes = std::mem::take(&mut layer.attributes);
         self.apply_settings(layer);
@@ -724,6 +776,91 @@ fn page_url(pattern: Option<Spanned<String>>) -> Result<String, (Option<Range<us
     Pattern::new(&pattern)
         .map(|_| pattern)
         .map_err(|message| (Some(span), format!("`page_url`: {message}")))
+}
+
+/// The `[collections]` tables, checked: names, folders that are in the
+/// Content Folder (and exist, when `content_dir` is given) and don't
+/// overlap, and permalinks.
+fn collections(
+    table: Option<Spanned<CollectionTable>>,
+    content_dir: Option<&Path>,
+) -> Result<BTreeMap<String, Collection>, SettingError> {
+    let mut checked: BTreeMap<String, Collection> = BTreeMap::new();
+    for (name, raw) in table.map_or_default(Spanned::into_inner) {
+        let span = name.span();
+        let name = name.into_inner();
+        if !valid_profile_name(&name) {
+            return Err((
+                Some(span),
+                format!(
+                    "Collection name `{name}` must start with a lowercase letter or digit and use only lowercase letters, digits, `-` and `_`"
+                ),
+            ));
+        }
+        let folder_span = raw.folder.span();
+        let folder = collection_folder(raw.folder.get_ref()).map_err(|message| {
+            (
+                Some(folder_span.clone()),
+                format!("`collections.{name}.folder`: {message}"),
+            )
+        })?;
+        if let Some(content_dir) = content_dir
+            && !content_dir.join(&folder).is_dir()
+        {
+            return Err((
+                Some(folder_span),
+                format!(
+                    "`collections.{name}.folder`: `{folder}` isn't a folder in the content folder"
+                ),
+            ));
+        }
+        for (other, collection) in &checked {
+            if Path::new(&folder).starts_with(&collection.folder)
+                || Path::new(&collection.folder).starts_with(&folder)
+            {
+                return Err((
+                    Some(folder_span),
+                    format!(
+                        "the Collections `{other}` (`{}`) and `{name}` (`{folder}`) overlap; a Page can be in only one Collection",
+                        collection.folder
+                    ),
+                ));
+            }
+        }
+        let permalink_span = raw.permalink.span();
+        let permalink = raw.permalink.into_inner();
+        Pattern::permalink(&permalink).map_err(|message| {
+            (
+                Some(permalink_span),
+                format!("`collections.{name}.permalink`: {message}"),
+            )
+        })?;
+        let collection = Collection {
+            folder,
+            permalink,
+            sort: raw.sort.unwrap_or_default(),
+        };
+        checked.insert(name, collection);
+    }
+    Ok(checked)
+}
+
+/// A Collection's folder: a path in the Content Folder, such as `posts` or
+/// `posts/`, written with `/` and no `.` or `..`.
+fn collection_folder(value: &str) -> Result<String, String> {
+    let trimmed = value.strip_suffix('/').unwrap_or(value);
+    if trimmed.is_empty()
+        || trimmed.starts_with('/')
+        || trimmed.contains('\\')
+        || trimmed
+            .split('/')
+            .any(|name| name.is_empty() || name == "." || name == "..")
+    {
+        return Err(format!(
+            "`{value}` must be a folder in the content folder, such as `posts`"
+        ));
+    }
+    Ok(trimmed.to_owned())
 }
 
 /// `[static_urls]` as written: source paths to URLs.

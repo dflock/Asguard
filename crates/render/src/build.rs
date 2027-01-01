@@ -24,7 +24,7 @@ use asguard_core::{
     includes::SiteIncludes,
     meta::{PageMeta, locate_entry, page_meta},
     site::{Page, Parsed, SiteModel, StaticFile, index_page},
-    urls::{self, Url, UrlRules},
+    urls::{self, PageUrlError, Url, UrlRules},
     validate::Validator,
     words::reading_minutes,
     xrefs::Links,
@@ -217,6 +217,7 @@ fn index_site<'a>(
         to_copy,
         &mut report.diagnostics,
     );
+    report.site.sort_collections(&site.collections);
     report.site.static_files = statics
         .iter()
         .map(|copy| StaticFile {
@@ -377,14 +378,17 @@ fn start(
             return None;
         }
     };
-    let rules = match UrlRules::new(site.url_style, &site.page_url, &site.static_urls) {
+    let rules = match UrlRules::new(
+        site.url_style,
+        &site.page_url,
+        &site.static_urls,
+        &site.collections,
+    ) {
         Ok(rules) => rules,
         Err(err) => {
-            report.diagnostics.push(Diagnostic::new(
-                Severity::Error,
-                "invalid-config",
-                format!("`page_url`: {err}"),
-            ));
+            report
+                .diagnostics
+                .push(Diagnostic::new(Severity::Error, "invalid-config", err));
             return None;
         }
     };
@@ -675,7 +679,8 @@ fn index_one(shared: &Shared<'_>, processor: &Processor, source: &Path) -> Index
             .filter(|diagnostic| diagnostic.code != "unresolved-reference"),
     );
     let doc = parsed.document();
-    let (meta, problems) = page_meta(doc, &path, &text, shared.site);
+    let collection = shared.site.collection_of(source).map(|(name, _)| name);
+    let (meta, problems) = page_meta(doc, &path, &text, shared.site, collection);
     diagnostics.extend(problems);
     let (docinfo, problems) = docinfo(doc, &path, &text, shared.site_dir);
     diagnostics.extend(problems);
@@ -685,14 +690,7 @@ fn index_one(shared: &Shared<'_>, processor: &Processor, source: &Path) -> Index
     let url = match shared.rules.page(source, &meta) {
         Ok(url) => url,
         Err(err) => {
-            diagnostics.push(at_file(
-                Diagnostic::new(
-                    Severity::Error,
-                    "no-url",
-                    format!("this Page has no URL: {err}"),
-                ),
-                &path,
-            ));
+            diagnostics.push(at_file(no_url(&err), &path));
             return (None, diagnostics);
         }
     };
@@ -710,6 +708,25 @@ fn index_one(shared: &Shared<'_>, processor: &Processor, source: &Path) -> Index
         docinfo,
     };
     (Some((page, kept)), diagnostics)
+}
+
+/// The diagnostic for a Page with no URL.
+fn no_url(err: &PageUrlError) -> Diagnostic {
+    match err {
+        PageUrlError::Undated { .. } => Diagnostic::new(
+            Severity::Error,
+            "undated-page",
+            format!("this Page has no URL: {err}"),
+        )
+        .with_advice(
+            "Set `:page-pubdate:`, or `:page-draftdate:` on a Draft, or start the file name with the date, as in `2024-05-08-my-post.adoc`.",
+        ),
+        PageUrlError::Invalid(_) => Diagnostic::new(
+            Severity::Error,
+            "no-url",
+            format!("this Page has no URL: {err}"),
+        ),
+    }
 }
 
 /// Render one Page into its layout and write it. A Draft goes through every

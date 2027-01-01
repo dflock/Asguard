@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use jiff::tz::TimeZone;
+use jiff::{civil, tz::TimeZone};
 
 use super::{Author, PageMeta, page_meta, parse_date};
 use crate::{config, diagnostics::Diagnostic, parse::parser_options};
@@ -50,15 +50,73 @@ fn bad_dates_say_why() {
 const SITE: &str = "title = \"S\"\ntimezone = \"America/Vancouver\"\nauthor = \"Site Author\"\n";
 
 fn meta(source: &str) -> (PageMeta, Vec<Diagnostic>) {
+    meta_at(source, "content/my-post.adoc", None)
+}
+
+fn meta_at(source: &str, page: &str, collection: Option<&str>) -> (PageMeta, Vec<Diagnostic>) {
     let site = config::parse(SITE, Path::new("site.toml"), &[]).unwrap();
     let options = parser_options(&site).build().unwrap();
     let parsed = acdc_parser::parse(source, &options).unwrap();
     page_meta(
         parsed.document(),
-        Path::new("content/my-post.adoc"),
+        Path::new(page),
         source,
         &site,
+        collection,
     )
+}
+
+#[test]
+fn the_url_date_is_the_pubdate_as_written() {
+    // `+00:00` is the 3rd in the site's `America/Vancouver`, but the URL
+    // keeps the written 4th, as Pelican did.
+    let (page, _) = meta("= T\n:page-pubdate: 2024-01-04 00:32:59+00:00\n\nBody.\n");
+    assert_eq!(page.pubdate.unwrap().date(), civil::date(2024, 1, 3));
+    assert_eq!(page.url_date, Some(civil::date(2024, 1, 4)));
+    // Without an offset, it's in the site time zone anyway.
+    let (page, _) = meta_at("= T\n:page-pubdate: 2024-01-04\n\nBody.\n", "p.adoc", None);
+    assert_eq!(page.url_date, Some(civil::date(2024, 1, 4)));
+}
+
+#[test]
+fn a_draft_without_a_pubdate_uses_its_draftdate() {
+    let (page, _) = meta("= T\n:page-draft:\n:page-draftdate: 2025-03-02\n\nBody.\n");
+    assert_eq!(page.url_date, Some(civil::date(2025, 3, 2)));
+    // A Page that isn't a Draft doesn't.
+    let (page, _) = meta("= T\n:page-draftdate: 2025-03-02\n\nBody.\n");
+    assert_eq!(page.url_date, None);
+    // An invalid date is no date.
+    let (page, _) = meta("= T\n:page-pubdate: soon\n\nBody.\n");
+    assert_eq!(page.url_date, None);
+}
+
+#[test]
+fn in_a_collection_a_file_name_date_is_the_pubdate_and_not_the_slug() {
+    let page = "content/posts/2024-05-08-my-post.adoc";
+    let (meta, _) = meta_at("= T\n\nBody.\n", page, Some("blog"));
+    assert_eq!(meta.slug, "my-post");
+    assert_eq!(meta.collection.as_deref(), Some("blog"));
+    assert_eq!(meta.url_date, Some(civil::date(2024, 5, 8)));
+    assert_eq!(
+        meta.pubdate.unwrap().strftime("%FT%T%:z").to_string(),
+        "2024-05-08T00:00:00-07:00"
+    );
+    // `:page-pubdate:` and `:page-slug:` win.
+    let (meta, _) = meta_at(
+        "= T\n:page-pubdate: 2024-06-01\n:page-slug: other\n\nBody.\n",
+        page,
+        Some("blog"),
+    );
+    assert_eq!(
+        (meta.slug.as_str(), meta.url_date),
+        ("other", Some(civil::date(2024, 6, 1)))
+    );
+    // Outside a Collection, the file name is only the slug.
+    let (meta, _) = meta_at("= T\n\nBody.\n", page, None);
+    assert_eq!(
+        (meta.slug.as_str(), meta.pubdate),
+        ("2024-05-08-my-post", None)
+    );
 }
 
 #[test]

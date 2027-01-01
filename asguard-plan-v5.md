@@ -359,15 +359,17 @@ Navigation follows the folder tree, ordered by `:page-nav-order:` then title, un
 
 ```toml
 [collections.blog]
-path = "blog"
-permalink = "/{year}/{month}/{day}/{slug}/"
-sort = "pubdate"          # or "draftdate", "revdate"
-feed = true
-archives = ["year", "month"]
+folder = "posts"          # in the Content Folder, at any depth
+permalink = "/blog/{year}/{month}/{day}/{slug}/"
+sort = "pubdate"          # or "draftdate", "revdate"; newest first
+feed = true               # #23
+archives = ["year", "month"]   # #22
 ```
 
-- Placeholders: `{slug}` (`:page-slug:` or the file name), `{year}`, `{month}` and `{day}` (from the publication date), `{collection}`, and `{<name>}` for any `page-<name>` attribute.
-- The publication date is `:page-pubdate:`, or a Jekyll-style date prefix on the file name. Without either, a dated pattern is a build error. The day is taken in the offset the date is written with, as Pelican did, so `2024-01-04 00:32:59+00:00` is the 4th. A date without an offset is in the site `timezone` (decided in #13).
+- A Collection is every Page under its `folder`. The folder and the URL prefix are separate settings, because the author's posts are in `posts/` and their URLs start `/blog/`. Folders can't overlap, and Profiles can't set Collections (decided in #19).
+
+- Placeholders: `{slug}` (`:page-slug:` or the file name), `{year}`, `{month}` and `{day}` (from the publication date), `{collection}`, `{folder}` (the folder below the Collection's), and `{<name>}` for any `page-<name>` attribute.
+- The publication date is `:page-pubdate:`, or a Jekyll-style date prefix on the file name, which isn't part of the default slug. A Draft without either uses `:page-draftdate:`, so its preview URL is its permalink. Without any, a dated pattern is an `undated-page` error. The day is taken in the offset the date is written with, as Pelican did, so `2024-01-04 00:32:59+00:00` is the 4th. A date without an offset is in the site `timezone` (decided in #13).
 - Authors still write `xref:blog/my-post.adoc[]`; it is validated against the source and rendered with the permalink.
 - Two sources producing one URL is an error that names both. Listings (indexes, archives and Taxonomy pages) are declared explicitly, each with a URL pattern, layout, optional pagination and optional Feed (section 0).
 - `asguard check --previous <sitemap>` reports URLs in the published sitemap that nothing produces any more, so a date or slug change without an alias is caught.

@@ -367,3 +367,85 @@ analytics = "G-1"
         Some("Blog & recipes")
     );
 }
+
+#[test]
+fn collections() {
+    let site = config(
+        r#"
+title = "S"
+
+[collections.blog]
+folder = "posts/"
+permalink = "/blog/{year}/{month}/{day}/{slug}/"
+
+[collections.notes]
+folder = "notes"
+permalink = "/{collection}/{slug}"
+sort = "revdate"
+"#,
+        &[],
+    )
+    .unwrap();
+    let blog = &site.collections["blog"];
+    assert_eq!(
+        (blog.folder.as_str(), blog.sort),
+        ("posts", crate::collections::SortKey::Pubdate)
+    );
+    assert_eq!(
+        site.collections["notes"].sort,
+        crate::collections::SortKey::Revdate
+    );
+    let (name, _) = site.collection_of(Path::new("posts/tech/a.adoc")).unwrap();
+    assert_eq!(name, "blog");
+    assert!(site.collection_of(Path::new("pages/a.adoc")).is_none());
+}
+
+#[test]
+fn bad_collections_are_refused() {
+    let table = |body: &str| format!("title = \"S\"\n[collections.blog]\n{body}\n");
+    for (source, expected) in [
+        (
+            table("folder = \"../posts\"\npermalink = \"/{slug}\""),
+            "`collections.blog.folder`: `../posts` must be a folder in the content folder",
+        ),
+        (
+            table("folder = \"\"\npermalink = \"/{slug}\""),
+            "`collections.blog.folder`: `` must be a folder",
+        ),
+        (
+            table("folder = \"posts\"\npermalink = \"blog/{slug}\""),
+            "`collections.blog.permalink`: `blog/{slug}` must start with `/`",
+        ),
+        (
+            table("folder = \"posts\"\npermalink = \"/{slug}\"\nsort = \"title\""),
+            "unknown variant `title`",
+        ),
+        (
+            table("folder = \"posts\"\npermalink = \"/{slug}\"\nfeed = true"),
+            "unknown field `feed`",
+        ),
+        (
+            table("folder = \"posts\""),
+            "missing field `permalink`",
+        ),
+        (
+            "title = \"S\"\n[collections.Blog]\nfolder = \"posts\"\npermalink = \"/{slug}\"\n"
+                .to_owned(),
+            "Collection name `Blog` must start with a lowercase letter",
+        ),
+        (
+            table(
+                "folder = \"posts\"\npermalink = \"/{slug}\"\n[collections.tech]\nfolder = \"posts/tech\"\npermalink = \"/tech/{slug}\"",
+            ),
+            "the Collections `blog` (`posts`) and `tech` (`posts/tech`) overlap",
+        ),
+        (
+            "title = \"S\"\n[profiles.p.collections.blog]\nfolder = \"posts\"\npermalink = \"/{slug}\"\n"
+                .to_owned(),
+            "`collections` can't be set inside the Profile `p`",
+        ),
+    ] {
+        let message = message(&source, &[]);
+        assert!(message.contains(expected), "{source}\n{message}");
+    }
+}

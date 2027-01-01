@@ -35,6 +35,7 @@ When neither folder has a `page` layout, Asguard uses a minimal one of its own. 
 | `page.slug`, `page.description`, `page.keywords`, `page.tags` | From the header (see `docs/page-metadata.md`) |
 | `page.draftdate`, `page.pubdate`, `page.revdate` | RFC 3339 text in the site's time zone, such as `2024-05-08T14:30:00-07:00` |
 | `page.revnumber`, `page.revremark`, `page.draft`, `page.unlisted` | From the header |
+| `page.collection` | The name of the Collection the Page is in, such as `blog`, or none |
 | `page.attributes` | Every `page-*` attribute without the prefix: `:page-venue:` is `page.attributes.venue` |
 | `page.source` | The Page's path in the Content Folder, such as `posts/tech/foo.adoc` |
 | `page.url` | The Page's URL, root-relative and percent-encoded, such as `/posts/tech/foo/` |

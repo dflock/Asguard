@@ -78,6 +78,7 @@ const EXPECTED: &str = r#"{
         "relative-src-path": "pages/404.adoc",
         "unlisted": ""
       },
+      "collection": null,
       "word_count": 3,
       "reading_minutes": 1
     },
@@ -109,6 +110,7 @@ const EXPECTED: &str = r#"{
         "relative-src-path": "posts/first.adoc",
         "series": "intro"
       },
+      "collection": null,
       "word_count": 5,
       "reading_minutes": 1
     },
@@ -136,6 +138,7 @@ const EXPECTED: &str = r#"{
         "relative-src-path": "posts/later.adoc",
         "tags": "Node.js, tools"
       },
+      "collection": null,
       "word_count": 2,
       "reading_minutes": 1
     }

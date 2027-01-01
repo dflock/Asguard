@@ -80,6 +80,8 @@ pub struct IndexPage<'a> {
     pub keywords: &'a [String],
     /// Every `page-*` attribute, without the prefix.
     pub attributes: &'a BTreeMap<String, String>,
+    /// The Collection it's in, if any.
+    pub collection: Option<&'a str>,
     /// The words a reader reads.
     pub word_count: usize,
     /// Minutes to read it at `words_per_minute`, rounded up.
@@ -129,6 +131,7 @@ impl<'a> IndexPage<'a> {
             tags: &meta.tags,
             keywords: &meta.keywords,
             attributes: &meta.attributes,
+            collection: meta.collection.as_deref(),
             word_count: page.word_count,
             reading_minutes: reading_minutes(page.word_count, site.words_per_minute),
         }

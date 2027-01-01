@@ -4,7 +4,7 @@ Every Page and Static File has a URL, and is written to the file in the Output F
 
 ## Pages
 
-A Page's URL comes from the `page_url` pattern in `site.toml`. The default is `/{folder}/{slug}`. Collections (#19) will give their Pages their own patterns.
+A Page's URL comes from the `page_url` pattern in `site.toml`. The default is `/{folder}/{slug}`. A Page in a Collection uses the Collection's `permalink` instead (see "Collections" below).
 
 The placeholders are:
 
@@ -14,7 +14,7 @@ The placeholders are:
 | `{folder}` | The Page's folder in the Content Folder, such as `guide` for `guide/install.adoc`. Empty for a top-level Page, and the `//` this would leave becomes `/` |
 | `{<name>}` | The Page's `:page-<name>:` attribute. A Page that doesn't set it has no URL: that's a `no-url` error, and the Page isn't written |
 
-`{year}`, `{month}`, `{day}` and `{collection}` are for Collections' permalinks, so `page_url` can't use them.
+`{year}`, `{month}`, `{day}` and `{collection}` are for Collections' permalinks, so `page_url` can't use them. Placeholder names ignore case.
 
 `url_style` decides how a URL ends when its pattern gives no ending:
 
@@ -33,6 +33,21 @@ The diagrams show one toy site built in each style with the default `page_url`. 
 ![drop: the same files as html, but the URLs have no .html](images/url-style-drop.svg)
 
 A pattern that ends in `/`, or whose last part has an extension such as `.html`, keeps that ending in every style. A URL whose last part is `index` is its folder's URL in every style, so `guide/index.adoc` is `/guide/` and `index.adoc` is `/`.
+
+## Collections
+
+A Collection's Pages use its `permalink` (`docs/site-toml.md`, "Collections"). It can use every placeholder above, and these:
+
+| Placeholder | Value |
+|---|---|
+| `{year}`, `{month}`, `{day}` | The Page's date, as four, two and two digits |
+| `{collection}` | The Collection's name |
+
+In a permalink, `{folder}` is the folder below the Collection's folder: `tech` for `posts/tech/foo.adoc` in a Collection whose folder is `posts`.
+
+The date is `:page-pubdate:`. Without one, it's the date a file name starts with, as in `2024-05-08-my-post.adoc`, which is also the Page's pubdate, at midnight. Then the date isn't part of the default slug, so that Page's slug is `my-post`. A Draft with neither uses `:page-draftdate:`, so it has the URL it will have, though the date can change when it's published. A permalink that uses the date, for a Page with none of these, is an `undated-page` error, and the Page isn't written.
+
+The URL's date is the date as written, in the offset it's written with: `:page-pubdate: 2024-01-04 00:32:59+00:00` is in `/2024/01/04/`, though it's the 3rd in `America/Vancouver`. That's what Pelican did. A date without an offset is in the site's `timezone`. Elsewhere, such as `page.pubdate` in templates, the date is in the site's `timezone`.
 
 ## Static Files
 
@@ -82,6 +97,10 @@ url_style = "html"   # with the default page_url: /pages/{slug}.html
 [static_urls]
 "extras/" = "/"
 "extras/keybase.txt" = "/.well-known/keybase.txt"
+
+[collections.blog]   # Pelican's ARTICLE_PATHS and ARTICLE_URL
+folder = "posts"
+permalink = "/blog/{year}/{month}/{day}/{slug}/"
 ```
 
-Its posts' `/blog/{year}/{month}/{day}/{slug}/` comes with Collections (#19).
+The permalink ends in `/`, so posts are `index.html` files in their own folders, whatever `url_style` is.

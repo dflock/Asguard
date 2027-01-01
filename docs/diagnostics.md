@@ -102,7 +102,8 @@ The default, `--log-format human`, shows each diagnostic with its file, line and
 | `highlight-css` | The highlight stylesheet couldn't be made |
 | `highlight-style-mismatch` | A Page's `highlight-style` isn't the site's, so its source blocks get the wrong colours |
 | `output-collision` | Two files would be written to one output path; only the first is written (`docs/urls.md`) |
-| `no-url` | A Page's `page_url` uses a `{<name>}` placeholder the Page doesn't set, or gives a URL with an empty, `.` or `..` part; the Page isn't written |
+| `no-url` | A Page's `page_url` or Collection `permalink` uses a `{<name>}` placeholder the Page doesn't set, or gives a URL with an empty, `.` or `..` part; the Page isn't written |
+| `undated-page` | A Page's Collection `permalink` uses the date, and the Page has no `:page-pubdate:`, no date at the start of its file name, and, for a Draft, no `:page-draftdate:`; the Page isn't written (`docs/urls.md`) |
 | `broken-xref` | An xref names a file that isn't a Page, a path outside the Content Folder, or an ID no Page defines |
 | `ambiguous-xref` | A local ID the Page doesn't define is defined on more than one other Page |
 | `broken-anchor` | An xref or link names a Page, but the Page has no such ID |
