@@ -14,6 +14,8 @@ Files are listed in path order, so builds don't depend on the order the file sys
 
 `asguard files` lists every file and its kind. `--kind page,partial` shows only some kinds, and `--ignored` adds what was ignored.
 
+`asguard index` lists every Page with its URL, date, flags and title, and `asguard index --json` writes them as JSON for scripts ([`asguard index`](index-json.md)).
+
 ## Patterns
 
 `ignore`, `static` and `partials` take patterns, matched like `.gitignore` lines against paths from the Content Folder:

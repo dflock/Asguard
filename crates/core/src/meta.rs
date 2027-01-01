@@ -74,7 +74,10 @@ pub struct Author {
 }
 
 #[expect(clippy::ref_option, reason = "serde's serialize_with passes `&Option`")]
-fn rfc3339<S: Serializer>(date: &Option<ZonedDateTime>, serializer: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn rfc3339<S: Serializer>(
+    date: &Option<ZonedDateTime>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
     match date {
         Some(date) => serializer.collect_str(&date.strftime("%Y-%m-%dT%H:%M:%S%:z")),
         None => serializer.serialize_none(),

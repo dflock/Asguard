@@ -163,6 +163,7 @@ dependencies = [
  "asguard-core",
  "asguard-render",
  "clap",
+ "serde_json",
  "toml",
 ]
 

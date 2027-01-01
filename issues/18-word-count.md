@@ -14,7 +14,10 @@ One honest number for both statistics and reading time.
   - count whitespace tokens that contain a letter or digit.
 - Reading time from Word Count at a configurable rate.
 - Expose both in the Site Model and templates.
+- Add `word_count` and `reading_time` to `asguard index --json` (#17), keeping schema 1.
+- Rewrite the four plot scripts in the site's `content/stats/` to read `asguard index --json` instead of `stats.csv`. `stats.sh`, `stats.csv`, `proc_stats.py` and `stats.adoc` stay until #25.
 
 ## Done when
 
 - Counts for the S4 sample posts match the spike's figures.
+- The plot scripts read `asguard index --json` (moved from #17).

@@ -11,6 +11,7 @@ use asguard_core::{
     config,
     diagnostics::{Color, Diagnostic, FailureLevel, LogFormat, Reporter, Severity},
     discovery,
+    index_json::Index,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -72,6 +73,14 @@ enum Command {
     Check,
     /// Print the site settings with the Profiles applied, as TOML.
     Config,
+    /// List every Page, Drafts included, as Indexing found it: source, URL,
+    /// date, flags and title, tab-separated. Nothing is checked or written.
+    Index {
+        /// Write the Site Model as JSON instead, for scripts. See
+        /// `docs/index-json.md`.
+        #[arg(long)]
+        json: bool,
+    },
     /// List the files in the Content Folder and what each is: `page`,
     /// `partial`, `site-file` or `static-file`.
     Files {
@@ -143,6 +152,54 @@ fn files(
         }
     }
     Ok(())
+}
+
+/// `asguard index`: the Site Model as JSON, or one tab-separated line per
+/// Page.
+fn index(
+    site: &config::SiteConfig,
+    site_dir: &std::path::Path,
+    json: bool,
+    reporter: &mut Reporter<io::Stderr>,
+) {
+    let report = asguard_render::build::index(site, site_dir);
+    for diagnostic in &report.diagnostics {
+        let _ = reporter.report(diagnostic);
+    }
+    let mut out = io::stdout().lock();
+    if json {
+        let index = Index::new(site, &report.site);
+        let _ = serde_json::to_writer_pretty(&mut out, &index);
+        let _ = writeln!(out);
+        return;
+    }
+    for page in &report.site.pages {
+        let meta = &page.meta;
+        let date = meta
+            .pubdate
+            .as_ref()
+            .or(meta.draftdate.as_ref())
+            .map_or_else(
+                || "-".to_owned(),
+                |date| date.strftime("%Y-%m-%d").to_string(),
+            );
+        let flags: Vec<&str> = [(meta.draft, "draft"), (meta.unlisted, "unlisted")]
+            .into_iter()
+            .filter_map(|(set, flag)| set.then_some(flag))
+            .collect();
+        let flags = if flags.is_empty() {
+            "-".to_owned()
+        } else {
+            flags.join(",")
+        };
+        let _ = writeln!(
+            out,
+            "{}\t{}\t{date}\t{flags}\t{}",
+            discovery::slash_path(&page.source),
+            page.url,
+            meta.title.as_deref().unwrap_or("")
+        );
+    }
 }
 
 /// `1 Page`, `2 Pages`.
@@ -232,6 +289,7 @@ fn main() -> ExitCode {
                 count(reporter.warnings(), "warning"),
             );
         }
+        Command::Index { json } => index(&site, &cli.site, json, &mut reporter),
         Command::Files { kind, ignored } => {
             if let Err(code) = files(&site, &cli.site, &kind, ignored, &mut reporter) {
                 return code;

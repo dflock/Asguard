@@ -133,12 +133,48 @@ pub fn check(site: &SiteConfig, site_dir: &Path) -> Report {
     run(site, site_dir, false)
 }
 
-fn run(site: &SiteConfig, site_dir: &Path, write: bool) -> Report {
+/// Index the site in `site_dir` for `asguard index` (#17): discovery,
+/// parsing and Indexing, with no checks or rendering, and nothing written.
+/// `Report::pages` counts the Pages this build would publish and
+/// `Report::drafts` the Drafts it wouldn't.
+#[must_use]
+pub fn index(site: &SiteConfig, site_dir: &Path) -> Report {
     let started = Instant::now();
     let mut report = Report::default();
-    let Some((discovery, cascade, rules)) = start(site, site_dir, &mut report) else {
+    let Some(indexed) = index_site(site, site_dir, false, &mut report) else {
         return report;
     };
+    report.timings.site_model = started.elapsed();
+    let published = report.site.published(site.publish_drafts).count();
+    report.pages = published;
+    report.drafts = report.site.pages.len() - published;
+    report
+        .diagnostics
+        .extend(indexed.shared.cascade.take_diagnostics());
+    for (_, diagnostics) in indexed.per_page {
+        report.diagnostics.extend(diagnostics);
+    }
+    finish(site, &mut report, started);
+    report
+}
+
+/// What Indexing leaves for checking and rendering.
+struct Indexing<'a> {
+    shared: Shared<'a>,
+    per_page: PerPage,
+    kept: Vec<Kept>,
+    statics: Vec<Copy>,
+}
+
+/// Discover, parse and index the site into `report.site`, and claim every
+/// URL. `None` when the Content Folder can't be read.
+fn index_site<'a>(
+    site: &'a SiteConfig,
+    site_dir: &'a Path,
+    write: bool,
+    report: &mut Report,
+) -> Option<Indexing<'a>> {
+    let (discovery, cascade, rules) = start(site, site_dir, report)?;
     let output_dir = site_dir.join(&site.output);
     let assets = theme_assets(site, site_dir, &mut report.diagnostics);
     let (pages, to_copy) = plan(
@@ -184,6 +220,35 @@ fn run(site: &SiteConfig, site_dir: &Path, write: bool) -> Report {
             output: copy.url.output.clone(),
         })
         .collect();
+    Some(Indexing {
+        shared,
+        per_page,
+        kept,
+        statics,
+    })
+}
+
+/// Sort out the diagnostics and stop the clock.
+fn finish(site: &SiteConfig, report: &mut Report, started: Instant) {
+    dedupe(&mut report.diagnostics);
+    if site.strict {
+        found::make_strict(&mut report.diagnostics);
+    }
+    report.timings.total = started.elapsed();
+}
+
+fn run(site: &SiteConfig, site_dir: &Path, write: bool) -> Report {
+    let started = Instant::now();
+    let mut report = Report::default();
+    let Some(Indexing {
+        shared,
+        mut per_page,
+        kept,
+        statics,
+    }) = index_site(site, site_dir, write, &mut report)
+    else {
+        return report;
+    };
     report.timings.site_model = started.elapsed();
 
     // Checks and rendering resolve xrefs against the whole Site Model (#14),
@@ -230,11 +295,7 @@ fn run(site: &SiteConfig, site_dir: &Path, write: bool) -> Report {
     report.diagnostics.extend(shared.cascade.take_diagnostics());
     add_rendered(&mut report, per_page, rendered);
     add_copied(&mut report, copied);
-    dedupe(&mut report.diagnostics);
-    if site.strict {
-        found::make_strict(&mut report.diagnostics);
-    }
-    report.timings.total = started.elapsed();
+    finish(site, &mut report, started);
     report
 }
 

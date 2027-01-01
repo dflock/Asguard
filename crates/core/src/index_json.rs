@@ -1,0 +1,129 @@
+//! `asguard index --json` (#17): the Site Model as JSON for external
+//! scripts, such as the site's stats plots.
+//!
+//! This is a documented, versioned view, not the internal Site Model, so
+//! Indexing can change without breaking scripts. `docs/index-json.md` is
+//! the schema. Adding a field keeps [`SCHEMA`]; removing or renaming one, or
+//! changing its type or meaning, bumps it.
+
+use std::collections::BTreeMap;
+
+use jiff::ZonedDateTime;
+use serde::Serialize;
+
+use crate::{
+    config::SiteConfig,
+    discovery::slash_path,
+    meta::rfc3339,
+    site::{Page, SiteModel},
+};
+
+/// The schema version.
+pub const SCHEMA: u32 = 1;
+
+/// The whole file.
+#[derive(Debug, Serialize)]
+pub struct Index<'a> {
+    /// [`SCHEMA`].
+    pub schema: u32,
+    /// `asguard` and its version.
+    pub generator: String,
+    /// The site's settings that scripts need.
+    pub site: IndexSite<'a>,
+    /// Every Page, Drafts included, in Content Folder path order.
+    pub pages: Vec<IndexPage<'a>>,
+}
+
+/// The site.
+#[derive(Debug, Serialize)]
+pub struct IndexSite<'a> {
+    /// The absolute site URL, ending in `/`, or `null`.
+    pub url: Option<&'a str>,
+    /// The site title.
+    pub title: &'a str,
+}
+
+/// One Page.
+#[derive(Debug, Serialize)]
+pub struct IndexPage<'a> {
+    /// Its path in the Content Folder, with `/` separators.
+    pub source: String,
+    /// Its root-relative, percent-encoded URL.
+    pub url: &'a str,
+    /// The plain-text title, or `null`.
+    pub title: Option<&'a str>,
+    /// `:page-slug:`, or the file name without its extension.
+    pub slug: &'a str,
+    /// `:description:`, or `null`.
+    pub description: Option<&'a str>,
+    /// The authors' names. Email addresses are left out.
+    pub authors: Vec<&'a str>,
+    /// `:page-pubdate:` as RFC 3339, or `null`.
+    #[serde(serialize_with = "rfc3339")]
+    pub pubdate: Option<ZonedDateTime>,
+    /// `:page-draftdate:` as RFC 3339, or `null`.
+    #[serde(serialize_with = "rfc3339")]
+    pub draftdate: Option<ZonedDateTime>,
+    /// `revdate` as RFC 3339, or `null`.
+    #[serde(serialize_with = "rfc3339")]
+    pub revdate: Option<ZonedDateTime>,
+    /// `:page-draft:` is set.
+    pub draft: bool,
+    /// `:page-unlisted:` is set.
+    pub unlisted: bool,
+    /// Whether this build, with its Profiles, publishes the Page.
+    pub published: bool,
+    /// The Tags as written.
+    pub tags: &'a [String],
+    /// `:keywords:`, split at commas.
+    pub keywords: &'a [String],
+    /// Every `page-*` attribute, without the prefix.
+    pub attributes: &'a BTreeMap<String, String>,
+}
+
+impl<'a> Index<'a> {
+    /// The index of `model`, as `site` builds it.
+    #[must_use]
+    pub fn new(site: &'a SiteConfig, model: &'a SiteModel) -> Self {
+        Self {
+            schema: SCHEMA,
+            generator: format!("asguard {}", env!("CARGO_PKG_VERSION")),
+            site: IndexSite {
+                url: site.url.as_ref().map(url::Url::as_str),
+                title: &site.title,
+            },
+            pages: model
+                .pages
+                .iter()
+                .map(|page| IndexPage::new(page, site.publish_drafts))
+                .collect(),
+        }
+    }
+}
+
+impl<'a> IndexPage<'a> {
+    fn new(page: &'a Page, publish_drafts: bool) -> Self {
+        let meta = &page.meta;
+        Self {
+            source: slash_path(&page.source),
+            url: &page.url,
+            title: meta.title.as_deref(),
+            slug: &meta.slug,
+            description: meta.description.as_deref(),
+            authors: meta
+                .authors
+                .iter()
+                .map(|author| author.name.as_str())
+                .collect(),
+            pubdate: meta.pubdate.clone(),
+            draftdate: meta.draftdate.clone(),
+            revdate: meta.revdate.clone(),
+            draft: meta.draft,
+            unlisted: meta.unlisted,
+            published: publish_drafts || !meta.draft,
+            tags: &meta.tags,
+            keywords: &meta.keywords,
+            attributes: &meta.attributes,
+        }
+    }
+}

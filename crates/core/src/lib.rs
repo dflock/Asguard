@@ -9,6 +9,7 @@ pub mod diagnostics;
 pub mod discovery;
 pub mod docinfo;
 pub mod includes;
+pub mod index_json;
 pub mod meta;
 pub mod parse;
 pub mod site;
