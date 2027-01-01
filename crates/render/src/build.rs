@@ -26,6 +26,7 @@ use asguard_core::{
     site::{Page, Parsed, SiteModel, StaticFile, index_page},
     urls::{self, Url, UrlRules},
     validate::Validator,
+    words::reading_minutes,
     xrefs::Links,
 };
 use minijinja::{Value, context, value::Serde};
@@ -98,6 +99,10 @@ struct PageView<'a> {
     source: String,
     /// The Page's URL, root-relative.
     url: String,
+    /// The words a reader reads (#18).
+    word_count: usize,
+    /// Minutes to read it at `words_per_minute`, rounded up.
+    reading_minutes: usize,
 }
 
 /// Everything a Page's render needs that's the same for every Page.
@@ -747,6 +752,8 @@ fn render_page(
         meta: &page.meta,
         source: slash_path(&page.source),
         url: page.url.clone(),
+        word_count: page.word_count,
+        reading_minutes: reading_minutes(page.word_count, shared.site.words_per_minute),
     };
     let html = match template {
         Some(template) => {

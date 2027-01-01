@@ -38,6 +38,8 @@ When neither folder has a `page` layout, Asguard uses a minimal one of its own. 
 | `page.attributes` | Every `page-*` attribute without the prefix: `:page-venue:` is `page.attributes.venue` |
 | `page.source` | The Page's path in the Content Folder, such as `posts/tech/foo.adoc` |
 | `page.url` | The Page's URL, root-relative and percent-encoded, such as `/posts/tech/foo/` |
+| `page.word_count` | The Page's Word Count (see below) |
+| `page.reading_minutes` | Minutes to read it at `words_per_minute` (250 by default), rounded up: at least 1 when the Page has any words |
 | `site.title`, `site.url`, `site.author` | From `site.toml`. `site.url` and `site.author` are none when unset |
 | `site.extra` | The `[extra]` table from `site.toml`: the Theme's own settings (below) |
 | `site.build_date` | When the build started, as RFC 3339 text in the site's time zone, for a copyright year |
@@ -77,6 +79,14 @@ Besides MiniJinja's built-in filters, Asguard has a few generic ones. Anything o
 ### Escaping
 
 `.html.jinja`, `.html` and `.jinja` templates escape every value for HTML: `&`, `<`, `>`, `"` and `'`. Unlike MiniJinja's own escaping, `/` is left alone, so URLs in attributes stay readable. `content` and the docinfo parts aren't escaped, because they're HTML already. A title such as `Fish & Chips` is plain text, so it's written as `Fish &amp; Chips`. A template with its own type before `.jinja`, such as `feed.xml.jinja` or `robots.txt.jinja`, follows MiniJinja's rules: `.html` and `.xml` are escaped, and the rest isn't.
+
+### Word Count
+
+`page.word_count` counts the words a reader reads, after includes and conditionals. It counts the title and subtitle, section titles, captions, paragraphs (including table cells, admonitions and sidebars), list items, description lists, quotes and verses with their attribution and citation, and each footnote once. Inline monospace counts as part of its sentence. It leaves out listing, source, literal, passthrough, comment and STEM blocks, attribute entries, the author and revision lines, image alt text, raw passthroughs and concealed index terms. A word is a whitespace-separated token with a letter or digit, so a lone `—` or `&` isn't one.
+
+Counting happens before every Page is known, so an xref with no text, such as `xref:other.adoc[]`, counts acdc's fallback text rather than the target's title that the Page shows.
+
+Every Page has a Word Count, Drafts and Unlisted Pages included. `asguard index --json` gives it to scripts.
 
 ## Docinfo
 

@@ -15,4 +15,5 @@ pub mod parse;
 pub mod site;
 pub mod urls;
 pub mod validate;
+pub mod words;
 pub mod xrefs;

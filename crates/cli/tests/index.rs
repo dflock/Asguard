@@ -50,26 +50,16 @@ fn pages() -> [(&'static str, &'static str); 3] {
     ]
 }
 
-#[test]
-fn json_is_the_documented_schema() {
-    let site = site("cli-index-json", &pages());
-    let output = run(&site, &["index", "--json"]);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let json = String::from_utf8(output.stdout).unwrap();
-    let expected = format!(
-        r#"{{
+/// `index --json` for [`pages`], with `VERSION` for the version.
+const EXPECTED: &str = r#"{
   "schema": 1,
-  "generator": "asguard {version}",
-  "site": {{
+  "generator": "asguard VERSION",
+  "site": {
     "url": "https://example.test/",
     "title": "S"
-  }},
+  },
   "pages": [
-    {{
+    {
       "source": "pages/404.adoc",
       "url": "/pages/404/",
       "title": "Not Found",
@@ -84,12 +74,14 @@ fn json_is_the_documented_schema() {
       "published": true,
       "tags": [],
       "keywords": [],
-      "attributes": {{
+      "attributes": {
         "relative-src-path": "pages/404.adoc",
         "unlisted": ""
-      }}
-    }},
-    {{
+      },
+      "word_count": 3,
+      "reading_minutes": 1
+    },
+    {
       "source": "posts/first.adoc",
       "url": "/posts/first/",
       "title": "First Post: A Subtitle",
@@ -112,13 +104,15 @@ fn json_is_the_documented_schema() {
         "rust",
         "web"
       ],
-      "attributes": {{
+      "attributes": {
         "pubdate": "2020-04-28 09:30",
         "relative-src-path": "posts/first.adoc",
         "series": "intro"
-      }}
-    }},
-    {{
+      },
+      "word_count": 5,
+      "reading_minutes": 1
+    },
+    {
       "source": "posts/later.adoc",
       "url": "/posts/later/",
       "title": "Later",
@@ -136,18 +130,30 @@ fn json_is_the_documented_schema() {
         "tools"
       ],
       "keywords": [],
-      "attributes": {{
+      "attributes": {
         "draft": "",
         "draftdate": "2021-06-16",
         "relative-src-path": "posts/later.adoc",
         "tags": "Node.js, tools"
-      }}
-    }}
+      },
+      "word_count": 2,
+      "reading_minutes": 1
+    }
   ]
-}}
-"#,
-        version = env!("CARGO_PKG_VERSION")
+}
+"#;
+
+#[test]
+fn json_is_the_documented_schema() {
+    let site = site("cli-index-json", &pages());
+    let output = run(&site, &["index", "--json"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
     );
+    let json = String::from_utf8(output.stdout).unwrap();
+    let expected = EXPECTED.replace("VERSION", env!("CARGO_PKG_VERSION"));
     assert_eq!(json, expected);
     assert!(!json.contains("ada@example.test"));
     assert!(!site.join("output").exists());

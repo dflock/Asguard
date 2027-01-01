@@ -8,6 +8,7 @@
 use std::{
     collections::BTreeMap,
     fmt, fs, io,
+    num::NonZeroU32,
     ops::Range,
     path::{Path, PathBuf},
 };
@@ -27,6 +28,9 @@ pub const FILE_NAME: &str = "site.toml";
 /// The Profile Asguard defines even when `site.toml` doesn't. It publishes
 /// Drafts and sets the `draft` attribute. A `[profiles.draft]` table adds to it.
 pub const DRAFT_PROFILE: &str = "draft";
+
+/// The default for `words_per_minute`: 250, as Pelican's `post_stats`.
+pub const DEFAULT_WORDS_PER_MINUTE: NonZeroU32 = NonZeroU32::new(250).unwrap();
 
 /// The default for `timezone`.
 pub const DEFAULT_TIMEZONE: &str = "UTC";
@@ -131,6 +135,8 @@ pub struct SiteConfig {
     /// Whether recovered content, undefined attributes and unknown inline
     /// macros are errors rather than warnings. `--strict` turns it on.
     pub strict: bool,
+    /// The reading speed that reading time is worked out from (#18).
+    pub words_per_minute: NonZeroU32,
     /// Which HTML acdc writes for Pages.
     pub html_variant: HtmlVariant,
     /// How a URL with no explicit ending ends (see [`crate::urls`]).
@@ -302,6 +308,7 @@ struct Layer {
     includes: Option<Includes>,
     failure_level: Option<FailureLevel>,
     strict: Option<bool>,
+    words_per_minute: Option<NonZeroU32>,
     html_variant: Option<HtmlVariant>,
     url_style: Option<UrlStyle>,
     page_url: Option<Spanned<String>>,
@@ -473,6 +480,9 @@ fn parse_in(
             .unwrap_or(DEFAULT_MAX_TOTAL_INCLUDE_BYTES),
         failure_level: resolved.failure_level.unwrap_or_default(),
         strict: resolved.strict.unwrap_or_default(),
+        words_per_minute: resolved
+            .words_per_minute
+            .unwrap_or(DEFAULT_WORDS_PER_MINUTE),
         html_variant: resolved.html_variant.unwrap_or_default(),
         url_style: resolved.url_style.unwrap_or_default(),
         page_url,
@@ -535,6 +545,7 @@ struct Resolved {
     max_total_include_bytes: Option<u64>,
     failure_level: Option<FailureLevel>,
     strict: Option<bool>,
+    words_per_minute: Option<NonZeroU32>,
     html_variant: Option<HtmlVariant>,
     url_style: Option<UrlStyle>,
     page_url: Option<Spanned<String>>,
@@ -611,6 +622,9 @@ impl Resolved {
         }
         if layer.strict.is_some() {
             self.strict = layer.strict;
+        }
+        if layer.words_per_minute.is_some() {
+            self.words_per_minute = layer.words_per_minute;
         }
         if layer.html_variant.is_some() {
             self.html_variant = layer.html_variant;

@@ -34,6 +34,7 @@ use crate::{
     diagnostics::{IncludeTree, Place},
     meta::PageMeta,
     urls::Url,
+    words,
 };
 
 /// The default `summary-words`: how many words of the preamble a summary
@@ -107,6 +108,8 @@ pub struct Page {
     pub unknown_macros: Vec<UnknownMacro>,
     /// The summary for Listings, Feeds and search.
     pub summary: Summary,
+    /// The words a reader reads (#18, [`crate::words`]).
+    pub word_count: usize,
 }
 
 impl Page {
@@ -320,6 +323,7 @@ pub fn index_page(page: Parsed<'_>) -> Page {
         images: walk.images,
         unknown_macros: walk.unknown_macros,
         summary,
+        word_count: words::word_count(doc),
         meta: page.meta,
     }
 }

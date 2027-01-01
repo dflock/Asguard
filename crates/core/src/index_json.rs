@@ -16,6 +16,7 @@ use crate::{
     discovery::slash_path,
     meta::rfc3339,
     site::{Page, SiteModel},
+    words::reading_minutes,
 };
 
 /// The schema version.
@@ -79,6 +80,10 @@ pub struct IndexPage<'a> {
     pub keywords: &'a [String],
     /// Every `page-*` attribute, without the prefix.
     pub attributes: &'a BTreeMap<String, String>,
+    /// The words a reader reads.
+    pub word_count: usize,
+    /// Minutes to read it at `words_per_minute`, rounded up.
+    pub reading_minutes: usize,
 }
 
 impl<'a> Index<'a> {
@@ -95,14 +100,14 @@ impl<'a> Index<'a> {
             pages: model
                 .pages
                 .iter()
-                .map(|page| IndexPage::new(page, site.publish_drafts))
+                .map(|page| IndexPage::new(page, site))
                 .collect(),
         }
     }
 }
 
 impl<'a> IndexPage<'a> {
-    fn new(page: &'a Page, publish_drafts: bool) -> Self {
+    fn new(page: &'a Page, site: &SiteConfig) -> Self {
         let meta = &page.meta;
         Self {
             source: slash_path(&page.source),
@@ -120,10 +125,12 @@ impl<'a> IndexPage<'a> {
             revdate: meta.revdate.clone(),
             draft: meta.draft,
             unlisted: meta.unlisted,
-            published: publish_drafts || !meta.draft,
+            published: site.publish_drafts || !meta.draft,
             tags: &meta.tags,
             keywords: &meta.keywords,
             attributes: &meta.attributes,
+            word_count: page.word_count,
+            reading_minutes: reading_minutes(page.word_count, site.words_per_minute),
         }
     }
 }
