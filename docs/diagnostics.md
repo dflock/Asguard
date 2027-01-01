@@ -52,7 +52,7 @@ The default, `--log-format human`, shows each diagnostic with its file, line and
 | `content-symlink` | A symlink in the Content Folder was skipped: it points outside the Site Directory or to a folder |
 | `theme-unreadable` | Part of the Theme's `static/` folder couldn't be read |
 | `theme-symlink` | A symlink in the Theme's `static/` folder was skipped: it points outside the Site Directory or to a folder |
-| `unused-pattern` | An `ignore`, `static` or `partials` pattern matches nothing |
+| `unused-pattern` | An `ignore`, `static` or `partials` pattern, or a `static_urls` entry, matches nothing |
 | `unknown-kind` | `asguard files --kind` names a kind that doesn't exist |
 | `cli-attribute` | An `-a` value is malformed or names one of Asguard's own attributes |
 | `folder-attribute-markup` | An `_attributes.adoc` value has a `<`, `>` or `&` that Pages will insert as HTML |
@@ -77,7 +77,8 @@ The default, `--log-format human`, shows each diagnostic with its file, line and
 | `docinfo-unreadable` | A docinfo file exists but couldn't be read |
 | `highlight-css` | The highlight stylesheet couldn't be made |
 | `highlight-style-mismatch` | A Page's `highlight-style` isn't the site's, so its source blocks get the wrong colours |
-| `output-collision` | Two files would be written to one output path; only the first is written |
+| `output-collision` | Two files would be written to one output path; only the first is written (`docs/urls.md`) |
+| `no-url` | A Page's `page_url` uses a `{<name>}` placeholder the Page doesn't set, or gives a URL with an empty, `.` or `..` part; the Page isn't written |
 | `output-unwritable` | A file couldn't be written to the Output Folder |
 | `static-copy` | A Static File couldn't be copied |
 | Others | acdc's warning kinds, such as `missing-attribute`, `unresolved-reference` and `section-level-out-of-sequence` |

@@ -175,6 +175,7 @@ dependencies = [
  "globset",
  "jiff",
  "miette",
+ "percent-encoding",
  "serde",
  "serde_json",
  "thiserror",

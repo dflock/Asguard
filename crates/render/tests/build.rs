@@ -14,6 +14,13 @@ fn site(name: &str, files: &[(&str, &str)]) -> PathBuf {
     let _ = fs::remove_dir_all(&site);
     fs::create_dir_all(site.join("content")).unwrap();
     for (path, text) in files {
+        // These tests are about rendering, not URLs, so Pages go to
+        // `name.html` (`tests/urls.rs` covers the URL styles).
+        let text = if *path == "site.toml" && !text.contains("url_style") {
+            format!("url_style = \"html\"\n{text}")
+        } else {
+            (*text).to_owned()
+        };
         let path = site.join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
@@ -306,7 +313,7 @@ fn a_theme_outside_the_site_is_a_config_error() {
     std::os::unix::fs::symlink(&outside, site.join("themes/blueprint")).unwrap();
     fs::write(
         site.join("site.toml"),
-        "title = \"S\"\ntheme = \"themes/blueprint\"\n",
+        "url_style = \"html\"\ntitle = \"S\"\ntheme = \"themes/blueprint\"\n",
     )
     .unwrap();
     let err = config::load(&site, &[]).unwrap_err().to_string();
@@ -380,7 +387,7 @@ fn highlight_css_is_written_for_class_highlighting() {
 
     fs::write(
         site.join("site.toml"),
-        "title = \"S\"\n[attributes]\nhighlight-css = \"inline\"\n",
+        "url_style = \"html\"\ntitle = \"S\"\n[attributes]\nhighlight-css = \"inline\"\n",
     )
     .unwrap();
     fs::remove_dir_all(site.join("output")).unwrap();
@@ -494,7 +501,7 @@ fn the_semantic_html_variant() {
     let site = site("semantic", &files);
     fs::write(
         site.join("site.toml"),
-        "title = \"S\"\nhtml_variant = \"semantic\"\n",
+        "url_style = \"html\"\ntitle = \"S\"\nhtml_variant = \"semantic\"\n",
     )
     .unwrap();
     let report = run(&site);
@@ -505,7 +512,11 @@ fn the_semantic_html_variant() {
         output(&site, "a.html")
     );
 
-    fs::write(site.join("site.toml"), "title = \"S\"\n").unwrap();
+    fs::write(
+        site.join("site.toml"),
+        "url_style = \"html\"\ntitle = \"S\"\n",
+    )
+    .unwrap();
     run(&site);
     assert!(
         !output(&site, "a.html").contains("<aside"),
@@ -571,7 +582,11 @@ fn drafts_are_written_only_when_drafts_are_published() {
         ("content/404.adoc", "= Not Found\n:page-unlisted:\n"),
     ];
     let site = site("drafts", &files);
-    fs::write(site.join("site.toml"), "title = \"S\"\n").unwrap();
+    fs::write(
+        site.join("site.toml"),
+        "url_style = \"html\"\ntitle = \"S\"\n",
+    )
+    .unwrap();
     let report = run(&site);
     assert_eq!(codes(&site, &report), ["unknown-layout content/wip.adoc:3"]);
     assert_eq!((report.pages, report.drafts), (2, 1));
@@ -580,7 +595,7 @@ fn drafts_are_written_only_when_drafts_are_published() {
 
     fs::write(
         site.join("site.toml"),
-        "title = \"S\"\npublish_drafts = true\n",
+        "url_style = \"html\"\ntitle = \"S\"\npublish_drafts = true\n",
     )
     .unwrap();
     let report = run(&site);

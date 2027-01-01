@@ -60,6 +60,14 @@ python3 -I tools/perf/perf.py
 
 It builds the current site and the 17,100-Page spike corpus with the release binary, then compares their time and memory with `tools/perf/baseline.json`. If anything is more than 10% worse, it fails. It takes about 80 s. See [`tools/perf/README.md`](tools/perf/README.md).
 
+## Diagrams
+
+The URL style diagrams in `docs/images/url-style-*.svg` come from real builds of a toy site. If you change how URLs work, such as `url_style`, `page_url` or `[static_urls]`, draw them again and commit the new SVGs with the change. The script builds the release binary first:
+
+```sh
+python3 -I tools/diagrams/url_styles.py
+```
+
 ## Static binaries
 
 The release target is `x86_64-unknown-linux-musl`; `aarch64` comes later. To build it:

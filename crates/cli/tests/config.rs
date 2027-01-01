@@ -176,13 +176,13 @@ fn build_writes_the_site() {
         stdout.starts_with("Wrote 1 Page (1 Draft not published), copied 0 files"),
         "{stdout}"
     );
-    assert!(!site.join("output/wip.html").exists());
+    assert!(!site.join("output/wip").exists());
     let stdout = run(&["--profile", "draft", "build"]);
     assert!(
         stdout.starts_with("Wrote 2 Pages, copied 0 files"),
         "{stdout}"
     );
-    assert!(site.join("output/wip.html").is_file());
+    assert!(site.join("output/wip/index.html").is_file());
 
     // `--timings` adds one line, which `tools/perf/perf.py` reads.
     let stdout = run(&["build", "--timings"]);

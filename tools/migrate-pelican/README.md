@@ -29,6 +29,13 @@ It refuses to run a second time on a site with a `site.toml`, apart from `--only
 - **Includes:**
   - The two that read outside the repository are copied into `content/includes/` as snapshots, and `site.toml` ignores those copies so they aren't published.
   - Includes of playlists that don't exist yet (on two draft reviews) get `opts=optional`.
-- **Site files:** it adds `site.toml` (from `pelicanconf.py` and `publishconf.py`) and `content/posts/_attributes.adoc` (`:page-layout: article`), and copies the theme into `themes/`.
+- **Raw HTML Pages:** `pages/cv.html` and `pages/enumbers.html` become `.adoc` Pages (added in #13). Pelican put their `<body>` into the theme's page layout and made their slugs from their `<title>`. So each new Page gets:
+  - the `<title>` as its title;
+  - Pelican's slug of it as `:page-slug:`, such as `duncan-locks-resume`;
+  - the `<meta name="description">` as `:description:`;
+  - the body in a `++++` passthrough block.
+
+  `--only` takes these `.html` files too.
+- **Site files:** it adds `site.toml` (from `pelicanconf.py` and `publishconf.py`, with `url_style = "html"` and `EXTRA_PATH_METADATA` as `[static_urls]`) and `content/posts/_attributes.adoc` (`:page-layout: article`), and copies the theme into `themes/`.
 
 It prints what it changed and anything that needs a person.

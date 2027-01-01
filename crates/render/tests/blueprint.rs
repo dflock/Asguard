@@ -14,6 +14,7 @@ use minijinja::{Error, ErrorKind, State, Value, context, value::Object};
 
 const SITE_TOML: &str = r#"
 title = "Fish & Chips"
+url_style = "html"
 url = "https://example.test"
 author = "Ann Author"
 timezone = "America/Vancouver"

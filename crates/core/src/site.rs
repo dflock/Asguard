@@ -30,6 +30,7 @@ use serde::Serialize;
 use crate::{
     diagnostics::{IncludeTree, Place},
     meta::PageMeta,
+    urls::Url,
 };
 
 /// The default `summary-words`: how many words of the preamble a summary
@@ -69,6 +70,8 @@ impl SiteModel {
 pub struct StaticFile {
     /// Where it comes from: the Content Folder or the Theme's Assets.
     pub source: PathBuf,
+    /// Its URL: root-relative and percent-encoded.
+    pub url: String,
     /// Its path in the Output Folder.
     pub output: PathBuf,
 }
@@ -78,7 +81,9 @@ pub struct StaticFile {
 pub struct Page {
     /// Its path in the Content Folder, such as `posts/tech/foo.adoc`.
     pub source: PathBuf,
-    /// Its path in the Output Folder. Until #13, the source path with `.html`.
+    /// Its URL: root-relative and percent-encoded (#13).
+    pub url: String,
+    /// Its path in the Output Folder.
     pub output: PathBuf,
     /// The header metadata.
     pub meta: PageMeta,
@@ -216,8 +221,8 @@ pub enum SummarySource {
 pub struct Parsed<'a> {
     /// Its path in the Content Folder.
     pub source: &'a Path,
-    /// Its path in the Output Folder.
-    pub output: &'a Path,
+    /// Its URL, from [`crate::urls::UrlRules::page`].
+    pub url: Url,
     pub parsed: &'a ParseResult,
     /// For locating nodes inside includes.
     pub tree: &'a IncludeTree,
@@ -278,7 +283,8 @@ pub fn index_page(page: Parsed<'_>) -> Page {
     let summary = summary(doc, &page.meta);
     Page {
         source: page.source.to_owned(),
-        output: page.output.to_owned(),
+        url: page.url.href,
+        output: page.url.output,
         includes: page.tree.includes().map(Path::to_owned).collect(),
         anchors,
         toc,

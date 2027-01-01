@@ -28,10 +28,12 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import html
 import posixpath
 import re
 import shutil
 import sys
+import unicodedata
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -351,6 +353,44 @@ def convert_page(page: Path, content: Path, report: Report) -> None:
     report.count("Pages converted")
 
 
+def pelican_slugify(value: str) -> str:
+    """Pelican's default `slugify`, as it made slugs from titles."""
+    value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii")
+    value = re.sub(r"[^\w\s-]", "", value).strip().lower()
+    return re.sub(r"[-\s]+", "-", value)
+
+
+def convert_html_page(page: Path, content: Path, report: Report) -> None:
+    """A raw HTML Page, such as `pages/cv.html`, as an AsciiDoc Page.
+
+    Pelican's HTML reader put the `<body>` into the theme's page layout, took
+    the title from `<title>` and the slug from the title. The new Page wraps
+    the body in a passthrough block, so it gets the layout and keeps its
+    URL (decided in #13).
+    """
+    rel = page.relative_to(content)
+    text = page.read_text()
+    title = re.search(r"<title>(.*?)</title>", text, re.S | re.I)
+    body = re.search(r"<body[^>]*>(.*)</body>", text, re.S | re.I)
+    if not title or not body:
+        report.problem(rel, "no <title> or <body>, so it isn't converted")
+        return
+    if re.search(r"^\+\+\+\+\s*$", body.group(1), re.M):
+        report.problem(rel, "its body has a `++++` line, so it can't be a passthrough block")
+        return
+    title_text = " ".join(html.unescape(title.group(1)).split())
+    header = [f"= {title_text}", f":page-slug: {pelican_slugify(title_text)}"]
+    description = re.search(
+        r"<meta\s+name=\"description\"\s+content=\"(.*?)\"\s*/?>", text, re.S | re.I
+    )
+    if description:
+        header.append(f":description: {' '.join(html.unescape(description.group(1)).split())}")
+    lines = header + ["", "++++", body.group(1).strip("\n"), "++++", ""]
+    page.with_suffix(".adoc").write_text("\n".join(lines))
+    page.unlink()
+    report.count("HTML Pages converted")
+
+
 SITE_TOML = '''# Converted from pelicanconf.py and publishconf.py by
 # tools/migrate-pelican/migrate.py in the Asguard repository (issue #11).
 title = "duncan\\u00ADlock\\u00AD.net"
@@ -364,9 +404,15 @@ html_variant = "semantic"
 output = "output-asguard"
 static = ["images", "extras", "files"]
 partials = ["includes"]
+# Pelican's URLs: `/pages/{slug}.html`, and EXTRA_PATH_METADATA's remaps.
+url_style = "html"
 # Pelican published none of these. The includes' snapshots of outside
 # files are read by Pages, not published.
 ignore = ["stats", "data", "vectors", "*.gnumeric", "includes/**/*.css", "includes/**/*.sh"]
+
+[static_urls]
+"extras/" = "/"
+"extras/keybase.txt" = "/.well-known/keybase.txt"
 
 [attributes]
 highlight-style = "one-dark-pro"
@@ -442,7 +488,7 @@ def main() -> int:
         type=Path,
         nargs="+",
         metavar="PAGE",
-        help="convert only these Pages, in an already converted site (posts written since)",
+        help="convert only these Pages (.adoc or raw .html), in an already converted site",
     )
     args = parser.parse_args()
     site: Path = args.site.resolve()
@@ -450,7 +496,10 @@ def main() -> int:
     if args.only:
         report = Report()
         for page in args.only:
-            convert_page(page.resolve(), content, report)
+            if page.suffix == ".html":
+                convert_html_page(page.resolve(), content, report)
+            else:
+                convert_page(page.resolve(), content, report)
         print_report(report)
         return 0
     if (site / "site.toml").exists():
@@ -468,6 +517,8 @@ def main() -> int:
     )
     for page in pages:
         convert_page(page, content, report)
+    for page in sorted((content / "pages").glob("*.html")):
+        convert_html_page(page, content, report)
     # Partials have no header, but their bodies have the same Pelican-isms.
     for partial in sorted((content / "includes").rglob("*.adoc")):
         rel = partial.relative_to(content)

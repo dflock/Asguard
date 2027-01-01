@@ -129,7 +129,8 @@ fn indexing_finds_every_page_and_static_file() {
 
     let guide = page(&model, "guide.adoc");
     assert_eq!(guide.meta.title.as_deref(), Some("Guide: The Long Way"));
-    assert_eq!(guide.output, Path::new("guide.html"));
+    assert_eq!(guide.url, "/guide/");
+    assert_eq!(guide.output, Path::new("guide/index.html"));
     assert_eq!(guide.includes, [site.join("partials/more.adoc")]);
     // Whole top-level blocks within the budget: the paragraph, the discrete
     // heading and the figure.

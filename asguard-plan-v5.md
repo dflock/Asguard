@@ -50,7 +50,7 @@ A throwaway script in `tools/migrate-pelican/` rewrites the content on a branch 
   - `{static}/images/…` becomes the root-relative `/images/…`, checked against the Static Files.
   - `{slug}` inside paths becomes `{page-slug}`.
 - **Includes:** the include sandbox is the Site Directory (the repository root, which holds `site.toml`), and the content stays in `content/`. So `opml2adoc.py` and the TOC plugin, which are in the repository, stay live includes. The two that read outside the repository (`simple-readability.css` and `update-eget.sh`) are copied into `includes/` as snapshots, and the two missing gig playlists are fixed or removed. v1 has no extra include roots, so builds are reproducible anywhere.
-- **Raw HTML** in `pages/` (`cv.html`, `enumbers.html`) becomes Static Files: copied as-is, and known to the Site Model by URL only.
+- **Raw HTML** in `pages/` (`cv.html`, `enumbers.html`) becomes AsciiDoc Pages: the `<title>` becomes the title, Pelican's slug of it becomes `:page-slug:`, and the `<body>` goes in a passthrough block. Pelican put these files into the theme, so they keep both the theme and their URLs (decided in #13).
 
 ### URLs and redirects
 
@@ -367,7 +367,7 @@ archives = ["year", "month"]
 ```
 
 - Placeholders: `{slug}` (`:page-slug:` or the file name), `{year}`, `{month}` and `{day}` (from the publication date), `{collection}`, and `{<name>}` for any `page-<name>` attribute.
-- The publication date is `:page-pubdate:`, or a Jekyll-style date prefix on the file name. Without either, a dated pattern is a build error. Dates with times are converted to the site `timezone` before the day is taken.
+- The publication date is `:page-pubdate:`, or a Jekyll-style date prefix on the file name. Without either, a dated pattern is a build error. The day is taken in the offset the date is written with, as Pelican did, so `2024-01-04 00:32:59+00:00` is the 4th. A date without an offset is in the site `timezone` (decided in #13).
 - Authors still write `xref:blog/my-post.adoc[]`; it is validated against the source and rendered with the permalink.
 - Two sources producing one URL is an error that names both. Listings (indexes, archives and Taxonomy pages) are declared explicitly, each with a URL pattern, layout, optional pagination and optional Feed (section 0).
 - `asguard check --previous <sitemap>` reports URLs in the published sitemap that nothing produces any more, so a date or slug change without an alias is caught.

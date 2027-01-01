@@ -15,7 +15,10 @@ use std::{
 use serde::{Deserialize, Serialize, Serializer};
 use toml::Spanned;
 
-use crate::diagnostics::FailureLevel;
+use crate::{
+    diagnostics::FailureLevel,
+    urls::{DEFAULT_PAGE_URL, Pattern, UrlStyle, check_static_url},
+};
 use url::Url;
 
 /// The file name Asguard reads in the site directory.
@@ -84,8 +87,7 @@ pub struct SiteConfig {
     pub profiles: Vec<String>,
     /// The site title, given to documents as `site-title`.
     pub title: String,
-    /// The IANA time zone for dates without an offset, and for the day of a
-    /// dated URL.
+    /// The IANA time zone for dates without an offset.
     pub timezone: String,
     /// The author of Pages whose header names none.
     pub author: Option<String>,
@@ -124,6 +126,14 @@ pub struct SiteConfig {
     pub failure_level: FailureLevel,
     /// Which HTML acdc writes for Pages.
     pub html_variant: HtmlVariant,
+    /// How a URL with no explicit ending ends (see [`crate::urls`]).
+    pub url_style: UrlStyle,
+    /// The URL pattern for Pages outside a Collection.
+    pub page_url: String,
+    /// Remapped Static File URLs: a source path, or a folder ending in `/`,
+    /// to a root-relative URL.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub static_urls: BTreeMap<String, String>,
     /// Site attributes from the base `[attributes]` table. Documents can
     /// override them.
     pub attributes: BTreeMap<String, Attribute>,
@@ -285,6 +295,9 @@ struct Layer {
     includes: Option<Includes>,
     failure_level: Option<FailureLevel>,
     html_variant: Option<HtmlVariant>,
+    url_style: Option<UrlStyle>,
+    page_url: Option<Spanned<String>>,
+    static_urls: Option<StaticUrlTable>,
     #[serde(default)]
     attributes: BTreeMap<Spanned<String>, RawAttribute>,
     #[serde(default)]
@@ -426,6 +439,8 @@ fn parse_in(
         }
         None => None,
     };
+    let page_url = page_url(resolved.page_url.take()).map_err(|(s, m)| error(s, m))?;
+    let static_urls = static_urls(resolved.static_urls.take()).map_err(|(s, m)| error(s, m))?;
     let feeds = needs_url(resolved.feeds, url.as_ref(), "feeds").map_err(|(s, m)| error(s, m))?;
     let sitemap =
         needs_url(resolved.sitemap, url.as_ref(), "sitemap").map_err(|(s, m)| error(s, m))?;
@@ -450,6 +465,9 @@ fn parse_in(
             .unwrap_or(DEFAULT_MAX_TOTAL_INCLUDE_BYTES),
         failure_level: resolved.failure_level.unwrap_or_default(),
         html_variant: resolved.html_variant.unwrap_or_default(),
+        url_style: resolved.url_style.unwrap_or_default(),
+        page_url,
+        static_urls,
         attributes: resolved.attributes,
         locked_attributes: resolved.locked_attributes,
         soft_attributes: BTreeMap::new(),
@@ -508,6 +526,9 @@ struct Resolved {
     max_total_include_bytes: Option<u64>,
     failure_level: Option<FailureLevel>,
     html_variant: Option<HtmlVariant>,
+    url_style: Option<UrlStyle>,
+    page_url: Option<Spanned<String>>,
+    static_urls: Option<StaticUrlTable>,
     attributes: BTreeMap<String, Attribute>,
     locked_attributes: BTreeMap<String, Attribute>,
     extra: toml::Table,
@@ -581,6 +602,15 @@ impl Resolved {
         if layer.html_variant.is_some() {
             self.html_variant = layer.html_variant;
         }
+        if layer.url_style.is_some() {
+            self.url_style = layer.url_style;
+        }
+        if layer.page_url.is_some() {
+            self.page_url = layer.page_url;
+        }
+        if layer.static_urls.is_some() {
+            self.static_urls = layer.static_urls;
+        }
         if let Some(bytes) = layer.includes.and_then(|includes| includes.max_total_bytes) {
             self.max_total_include_bytes = Some(bytes);
         }
@@ -653,6 +683,39 @@ fn patterns(
             crate::discovery::Pattern::new(&pattern)
                 .map(|_| pattern)
                 .map_err(|message| (Some(span), format!("`{setting}`: {message}")))
+        })
+        .collect()
+}
+
+/// The `page_url` setting, checked.
+fn page_url(pattern: Option<Spanned<String>>) -> Result<String, (Option<Range<usize>>, String)> {
+    let Some(pattern) = pattern else {
+        return Ok(DEFAULT_PAGE_URL.to_owned());
+    };
+    let span = pattern.span();
+    let pattern = pattern.into_inner();
+    Pattern::new(&pattern)
+        .map(|_| pattern)
+        .map_err(|message| (Some(span), format!("`page_url`: {message}")))
+}
+
+/// `[static_urls]` as written: source paths to URLs.
+type StaticUrlTable = BTreeMap<Spanned<String>, Spanned<String>>;
+
+/// A setting's problem: where it is in `site.toml`, and what's wrong.
+type SettingError = (Option<Range<usize>>, String);
+
+/// The `[static_urls]` table, checked.
+fn static_urls(table: Option<StaticUrlTable>) -> Result<BTreeMap<String, String>, SettingError> {
+    table
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(from, to)| {
+            let span = from.span().start..to.span().end;
+            let (from, to) = (from.into_inner(), to.into_inner());
+            check_static_url(&from, &to)
+                .map(|()| (from, to))
+                .map_err(|message| (Some(span), format!("`static_urls`: {message}")))
         })
         .collect()
 }

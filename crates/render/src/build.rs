@@ -23,6 +23,7 @@ use asguard_core::{
     includes::SiteIncludes,
     meta::{PageMeta, locate_entry, page_meta},
     site::{Page, Parsed, SiteModel, StaticFile, index_page},
+    urls::{self, Url, UrlRules},
 };
 use minijinja::{Value, context, value::Serde};
 use rayon::prelude::*;
@@ -94,10 +95,6 @@ struct PageView<'a> {
     url: String,
 }
 
-/// Source paths in the Content Folder with their output paths in the
-/// Output Folder.
-type Planned = Vec<(PathBuf, PathBuf)>;
-
 /// Everything a Page's render needs that's the same for every Page.
 struct Shared<'a> {
     site: &'a SiteConfig,
@@ -108,6 +105,7 @@ struct Shared<'a> {
     layouts: Layouts,
     site_view: Value,
     highlight: Option<HighlightCss>,
+    rules: UrlRules,
 }
 
 /// The folder in the Output Folder that a Theme's Assets are copied to, so
@@ -119,35 +117,14 @@ pub const THEME_OUTPUT_DIR: &str = "theme";
 pub fn build(site: &SiteConfig, site_dir: &Path) -> Report {
     let started = Instant::now();
     let mut report = Report::default();
-    let discovery = match discovery::discover(site, site_dir) {
-        Ok(discovery) => discovery,
-        Err(err) => {
-            report.diagnostics.push(Diagnostic::new(
-                Severity::Error,
-                "content-unreadable",
-                format!("can't read the Content Folder: {err}"),
-            ));
-            return report;
-        }
-    };
-    report
-        .diagnostics
-        .extend(discovery.diagnostics.iter().cloned());
-    let cascade = match Cascade::new(site, site_dir) {
-        Ok(cascade) => cascade,
-        Err(err) => {
-            report.diagnostics.push(Diagnostic::new(
-                Severity::Error,
-                "parser-options",
-                format!("can't configure the parser: {err}"),
-            ));
-            return report;
-        }
+    let Some((discovery, cascade, rules)) = start(site, site_dir, &mut report) else {
+        return report;
     };
     let output_dir = site_dir.join(&site.output);
     let assets = theme_assets(site, site_dir, &mut report.diagnostics);
-    let (pages, statics) = plan(
+    let (pages, to_copy) = plan(
         &discovery,
+        &rules,
         assets
             .as_ref()
             .map(|(dir, assets)| (dir.as_path(), assets.as_slice())),
@@ -167,14 +144,24 @@ pub fn build(site: &SiteConfig, site_dir: &Path) -> Report {
         layouts,
         site_view,
         highlight,
+        rules,
     };
 
-    let (per_page, kept) = index_pages(&shared, &pages, &mut report.site);
+    let (mut per_page, mut kept) = index_pages(&shared, &pages, &mut report.site);
+    let statics = claim_urls(
+        &shared,
+        &mut report.site,
+        &mut per_page,
+        &mut kept,
+        to_copy,
+        &mut report.diagnostics,
+    );
     report.site.static_files = statics
         .iter()
-        .map(|(source, output)| StaticFile {
-            source: source.clone(),
-            output: output.clone(),
+        .map(|copy| StaticFile {
+            source: copy.source.clone(),
+            url: copy.url.href.clone(),
+            output: copy.url.output.clone(),
         })
         .collect();
     report.timings.site_model = started.elapsed();
@@ -197,7 +184,7 @@ pub fn build(site: &SiteConfig, site_dir: &Path) -> Report {
     let copy_started = Instant::now();
     let copied: Vec<(Copied, Option<Diagnostic>)> = statics
         .par_iter()
-        .map(|(source, output)| copy_static(&shared, source, output))
+        .map(|copy| copy_static(&shared, &copy.source, &copy.url.output))
         .collect();
     report.timings.copy = copy_started.elapsed();
     drop(kept);
@@ -258,60 +245,182 @@ fn site_view(site: &SiteConfig, highlight: Option<&HighlightCss>) -> Value {
     }))
 }
 
-/// Pages, with their source paths in the Content Folder, and the files to
-/// copy (Static Files, then theme Assets), with their full source paths.
-/// Each comes with its output path, relative to the Output Folder. Two files
-/// with one output path is an error, and only the first is written, except
-/// that a Page or Static File replaces a theme Asset without one: the site
-/// wins over its Theme. Assets go in `theme/`.
-fn plan(
-    discovery: &Discovery,
-    assets: Option<(&Path, &[PathBuf])>,
-    diagnostics: &mut Vec<Diagnostic>,
-) -> (Planned, Planned) {
-    let mut claimed: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
-    claimed.insert(
-        PathBuf::from(HIGHLIGHT_CSS),
-        PathBuf::from("(the highlight stylesheet)"),
-    );
-    let mut claim = |source: &Path, output: PathBuf| {
-        if let Some(first) = claimed.get(&output) {
-            diagnostics.push(at_file(
-                Diagnostic::new(
-                    Severity::Error,
-                    "output-collision",
-                    format!(
-                        "this would be written to `{}`, like `{}`, so it isn't written",
-                        slash_path(&output),
-                        slash_path(first)
-                    ),
-                ),
-                &discovery.content_dir.join(source),
+/// Discovery, the attribute cascade and the URL rules: what a build needs
+/// before it can plan. `None` when one fails, which is in `report`.
+fn start(
+    site: &SiteConfig,
+    site_dir: &Path,
+    report: &mut Report,
+) -> Option<(Discovery, Cascade, UrlRules)> {
+    let discovery = match discovery::discover(site, site_dir) {
+        Ok(discovery) => discovery,
+        Err(err) => {
+            report.diagnostics.push(Diagnostic::new(
+                Severity::Error,
+                "content-unreadable",
+                format!("can't read the Content Folder: {err}"),
             ));
             return None;
         }
-        claimed.insert(output.clone(), source.to_owned());
-        Some((source.to_owned(), output))
     };
+    report
+        .diagnostics
+        .extend(discovery.diagnostics.iter().cloned());
+    let cascade = match Cascade::new(site, site_dir) {
+        Ok(cascade) => cascade,
+        Err(err) => {
+            report.diagnostics.push(Diagnostic::new(
+                Severity::Error,
+                "parser-options",
+                format!("can't configure the parser: {err}"),
+            ));
+            return None;
+        }
+    };
+    let rules = match UrlRules::new(site.url_style, &site.page_url, &site.static_urls) {
+        Ok(rules) => rules,
+        Err(err) => {
+            report.diagnostics.push(Diagnostic::new(
+                Severity::Error,
+                "invalid-config",
+                format!("`page_url`: {err}"),
+            ));
+            return None;
+        }
+    };
+    Some((discovery, cascade, rules))
+}
+
+/// Pages, by their source paths in the Content Folder, and the files to
+/// copy: Static Files with their URLs from `rules`, then theme Assets in
+/// `theme/`. A `[static_urls]` entry that matches no Static File is
+/// reported. Output collisions are found later, by [`claim_urls`], once
+/// Pages have URLs.
+fn plan(
+    discovery: &Discovery,
+    rules: &UrlRules,
+    assets: Option<(&Path, &[PathBuf])>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> (Vec<PathBuf>, Vec<Copy>) {
     let pages = discovery
         .of_kind(Kind::Page)
-        .filter_map(|file| claim(&file.path, file.path.with_extension("html")))
+        .map(|file| file.path.clone())
         .collect();
-    let mut copies: Planned = discovery
+    let mut used = BTreeSet::new();
+    let mut copies: Vec<Copy> = discovery
         .of_kind(Kind::StaticFile)
-        .filter_map(|file| claim(&file.path, file.path.clone()))
-        .map(|(source, output)| (discovery.content_dir.join(source), output))
+        .map(|file| {
+            let (url, key) = rules.static_file(&file.path);
+            used.extend(key.map(str::to_owned));
+            Copy {
+                source: discovery.content_dir.join(&file.path),
+                from_content: Some(file.path.clone()),
+                url,
+            }
+        })
         .collect();
+    for key in rules.static_url_keys().filter(|key| !used.contains(*key)) {
+        diagnostics.push(Diagnostic::new(
+            Severity::Warning,
+            "unused-pattern",
+            format!("`static_urls` entry `{key}` matches no Static File"),
+        ));
+    }
     if let Some((dir, assets)) = assets {
-        let taken: BTreeSet<PathBuf> = claimed.into_keys().collect();
-        copies.extend(
-            assets
-                .iter()
-                .map(|asset| (dir.join(asset), Path::new(THEME_OUTPUT_DIR).join(asset)))
-                .filter(|(_, output)| !taken.contains(output)),
-        );
+        copies.extend(assets.iter().map(|asset| Copy {
+            source: dir.join(asset),
+            from_content: None,
+            url: urls::file_url(&format!("/{THEME_OUTPUT_DIR}/{}", slash_path(asset))),
+        }));
     }
     (pages, copies)
+}
+
+/// A Static File or theme Asset to copy.
+struct Copy {
+    /// Its full path.
+    source: PathBuf,
+    /// Its path in the Content Folder; none for a theme Asset.
+    from_content: Option<PathBuf>,
+    url: Url,
+}
+
+/// Give each output path to one source: published Pages in path order,
+/// then Static Files, then theme Assets. Two Pages, or a Page and a Static
+/// File, with one output path is an error naming both, and only the first
+/// is written. A theme Asset gives way without one: the site wins over its
+/// Theme. Pages that lose are taken out of the Site Model and not rendered.
+fn claim_urls(
+    shared: &Shared<'_>,
+    model: &mut SiteModel,
+    per_page: &mut PerPage,
+    kept: &mut Vec<Kept>,
+    copies: Vec<Copy>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<Copy> {
+    let mut claimed: BTreeMap<PathBuf, String> = BTreeMap::new();
+    claimed.insert(
+        PathBuf::from(HIGHLIGHT_CSS),
+        "the highlight stylesheet".to_owned(),
+    );
+    let collision = |output: &Path, first: &str| {
+        Diagnostic::new(
+            Severity::Error,
+            "output-collision",
+            format!(
+                "this would be written to `{}`, like `{first}`, so it isn't written",
+                slash_path(output)
+            ),
+        )
+    };
+    // Each model Page's entry in `per_page`.
+    let slots: Vec<usize> = per_page
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, (parsed, _))| parsed.then_some(slot))
+        .collect();
+    let mut lost = Vec::new();
+    for (index, page) in model.pages.iter().enumerate() {
+        if page.meta.draft && !shared.site.publish_drafts {
+            continue;
+        }
+        if let Some(first) = claimed.get(&page.output) {
+            let diagnostic = collision(&page.output, first);
+            lost.push((
+                index,
+                at_file(diagnostic, &shared.content_dir.join(&page.source)),
+            ));
+        } else {
+            claimed.insert(page.output.clone(), slash_path(&page.source));
+        }
+    }
+    for (index, diagnostic) in lost.into_iter().rev() {
+        model.pages.remove(index);
+        kept.remove(index);
+        let slot = &mut per_page[slots[index]];
+        slot.0 = false;
+        slot.1.push(diagnostic);
+    }
+    copies
+        .into_iter()
+        .filter(
+            |copy| match (claimed.get(&copy.url.output), &copy.from_content) {
+                (None, source) => {
+                    let name = source.as_deref().map_or_else(
+                        || format!("the theme's `{}`", slash_path(&copy.url.output)),
+                        slash_path,
+                    );
+                    claimed.insert(copy.url.output.clone(), name);
+                    true
+                }
+                (Some(first), Some(_)) => {
+                    diagnostics.push(at_file(collision(&copy.url.output, first), &copy.source));
+                    false
+                }
+                (Some(_), None) => false,
+            },
+        )
+        .collect()
 }
 
 /// Write the highlight stylesheet, when the site has one.
@@ -359,15 +468,15 @@ type PerPage = Vec<(bool, Vec<Diagnostic>)>;
 /// to `model`. Each Document is kept, in the same order, for rendering.
 fn index_pages(
     shared: &Shared<'_>,
-    pages: &Planned,
+    pages: &[PathBuf],
     model: &mut SiteModel,
 ) -> (PerPage, Vec<Kept>) {
     let indexed: Vec<Indexed> = pages
         .par_iter()
         .map_init(
             || Processor::new(shared.site).map_err(|err| err.to_string()),
-            |processor, (source, output)| match processor {
-                Ok(processor) => index_one(shared, processor, source, output),
+            |processor, source| match processor {
+                Ok(processor) => index_one(shared, processor, source),
                 Err(err) => (None, vec![processor_error(err)]),
             },
         )
@@ -425,7 +534,7 @@ fn processor_error(err: &str) -> Diagnostic {
 
 /// Parse one Page and index it: its Site Model entry, and the Document and
 /// docinfo rendering needs. `None` when it can't be parsed.
-fn index_one(shared: &Shared<'_>, processor: &Processor, source: &Path, output: &Path) -> Indexed {
+fn index_one(shared: &Shared<'_>, processor: &Processor, source: &Path) -> Indexed {
     let path = shared.content_dir.join(source);
     let mut diagnostics = Vec::new();
     let Some((text, parsed, tree)) = parse_page(shared, processor, &path, &mut diagnostics) else {
@@ -440,9 +549,23 @@ fn index_one(shared: &Shared<'_>, processor: &Processor, source: &Path, output: 
     if let Some(diagnostic) = style_mismatch(shared.highlight.as_ref(), &parsed, &path, &text) {
         diagnostics.push(diagnostic);
     }
+    let url = match shared.rules.page(source, &meta) {
+        Ok(url) => url,
+        Err(err) => {
+            diagnostics.push(at_file(
+                Diagnostic::new(
+                    Severity::Error,
+                    "no-url",
+                    format!("this Page has no URL: {err}"),
+                ),
+                &path,
+            ));
+            return (None, diagnostics);
+        }
+    };
     let page = index_page(Parsed {
         source,
-        output,
+        url,
         parsed: &parsed,
         tree: &tree,
         meta,
@@ -494,7 +617,7 @@ fn render_page(
     let view = PageView {
         meta: &page.meta,
         source: slash_path(&page.source),
-        url: format!("/{}", slash_path(&page.output)),
+        url: page.url.clone(),
     };
     let html = match template {
         Some(template) => {

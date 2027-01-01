@@ -2,7 +2,7 @@
 
 `asguard build` renders every Page and writes it into the Output Folder (`output` in `site.toml`, default `output/`). acdc converts the Page to HTML in embedded mode, with no `<html>`, `<head>` or title. `html_variant` in `site.toml` chooses Asciidoctor's HTML (`standard`, the default) or semantic HTML5 (`semantic`, like Asciidoctor's `html5s` backend). The Page's layout, a MiniJinja template, then wraps that HTML. The build also copies the Static Files, and the Theme's Assets, into the Output Folder.
 
-Until URLs are computed (#13), each file keeps its Content Folder path. `posts/tech/foo.adoc` is written to `output/posts/tech/foo.html`, and `images/logo.svg` is copied to `output/images/logo.svg`. If two files would be written to one path, such as `pages/cv.adoc` and `pages/cv.html`, that's an `output-collision` error, and only the Page is written. A Static File is copied again only when its size or modification time has changed. The copy gets the source's modification time. Asguard never deletes anything in the Output Folder.
+Each Page is written to its URL's file, and each Static File is copied to its URL's file (see `docs/urls.md`). With the default settings, `posts/tech/foo.adoc` is written to `output/posts/tech/foo/index.html`, and `images/logo.svg` is copied to `output/images/logo.svg`. If two files would be written to one path, that's an `output-collision` error, and only the first is written. A Page is written again only when its HTML has changed. A Static File is copied again only when its size or modification time has changed. The copy gets the source's modification time. Asguard never deletes anything in the Output Folder.
 
 A Theme's Assets are the files in its `static/` folder, such as CSS, fonts, scripts and images. They're copied unchanged to `theme/` in the Output Folder, so `themes/blueprint/static/css/main.css` is served at `/theme/css/main.css`, as in Pelican. There's no bundling or fingerprinting. A Page or Static File with the same output path replaces the Theme's Asset, so a site can replace one Asset without changing its Theme. Symlinks in `static/` follow the Content Folder's rules: one to a file inside the Site Directory is copied, and others are skipped with a `theme-symlink` warning.
 
@@ -37,7 +37,7 @@ When neither folder has a `page` layout, Asguard uses a minimal one of its own. 
 | `page.revnumber`, `page.revremark`, `page.draft`, `page.unlisted` | From the header |
 | `page.attributes` | Every `page-*` attribute without the prefix: `:page-venue:` is `page.attributes.venue` |
 | `page.source` | The Page's path in the Content Folder, such as `posts/tech/foo.adoc` |
-| `page.url` | The Page's URL, root-relative, such as `/posts/tech/foo.html` |
+| `page.url` | The Page's URL, root-relative and percent-encoded, such as `/posts/tech/foo/` |
 | `site.title`, `site.url`, `site.author` | From `site.toml`. `site.url` and `site.author` are none when unset |
 | `site.extra` | The `[extra]` table from `site.toml`: the Theme's own settings (below) |
 | `site.build_date` | When the build started, as RFC 3339 text in the site's time zone, for a copyright year |
