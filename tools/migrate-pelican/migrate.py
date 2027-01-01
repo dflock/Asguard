@@ -221,17 +221,16 @@ def convert_header(
     return header, body
 
 
-def relative_target(page: Path, target: str, content: Path, report: Report) -> str:
+def relative_target(page: Path, target: str, content: Path) -> str:
     """A Pelican `{filename}` target as a path relative to the folder of the
-    Page being converted. In a Partial, that's the Page that includes it:
-    xrefs aren't preprocessed, so they resolve from the including Page."""
+    file being converted. Asguard resolves an xref from the file it's written
+    in, so in a Partial that's the Partial's folder, not the including Page's."""
+    here = page.parent.relative_to(content).as_posix()
     if target.startswith("/"):
         absolute = target.lstrip("/")
     else:
-        absolute = posixpath.normpath(posixpath.join(page.parent.relative_to(content).as_posix(), target))
-    includer = report.includers.get(page, page)
-    start = includer.parent.relative_to(content).as_posix()
-    return posixpath.relpath(absolute, start)
+        absolute = posixpath.normpath(posixpath.join(here, target))
+    return posixpath.relpath(absolute, here)
 
 
 def convert_body(page: Path, rel: Path, lines: list[str], content: Path, report: Report) -> list[str]:
@@ -258,8 +257,8 @@ def convert_body(page: Path, rel: Path, lines: list[str], content: Path, report:
 
 def convert_line(page: Path, rel: Path, line: str, content: Path, report: Report) -> str:
     def filename_link(match: re.Match[str]) -> str:
-        target = relative_target(page, match.group(2), content, report)
-        if not (report.includers.get(page, page).parent / target).is_file():
+        target = relative_target(page, match.group(2), content)
+        if not (page.parent / target).is_file():
             report.problem(rel, f"xref target {target} doesn't exist")
         if " " in target:
             report.problem(rel, f"xref target {target} has a space")
@@ -269,8 +268,8 @@ def convert_line(page: Path, rel: Path, line: str, content: Path, report: Report
     line = FILENAME_LINK.sub(filename_link, line)
 
     def static_page_link(match: re.Match[str]) -> str:
-        target = relative_target(page, match.group(1), content, report)
-        if not (report.includers.get(page, page).parent / target).is_file():
+        target = relative_target(page, match.group(1), content)
+        if not (page.parent / target).is_file():
             report.problem(rel, f"xref target {target} doesn't exist")
         report.count("{static} links to Pages to xref")
         return f"xref:{target}["

@@ -21,7 +21,7 @@ It refuses to run a second time on a site with a `site.toml`, apart from `--only
   - `:category:` is dropped when it's the name of the Page's folder, and becomes `:page-category:` otherwise. The `til/` and `thanks/` posts keep theirs.
 - **Dates** are written as `YYYY-MM-DD HH:MM:SS±HH:MM`. A date without an offset gets the America/Vancouver offset for that day.
 - **Body:**
-  - `link:++{filename}…++[…]` becomes `xref:` with a path relative to the Page. In a Partial, the path is relative to the Page that includes it, because that's where xrefs resolve.
+  - `link:++{filename}…++[…]` becomes `xref:` with a path relative to the file it's in. In a Partial, that's the Partial's own folder, because Asguard resolves an xref from the file it's written in.
   - `{static}/…` in image and link targets becomes `/…`, and `{slug}` becomes `{page-slug}`. Both targets are checked to exist.
   - A `{static}` link to an `.adoc` file links to that Page, so it becomes an `xref:` too.
   - Other `{static}` and `{filename}` text outside verbatim blocks is prose about Pelican, so it's escaped (`\{static}`) to keep it as text.

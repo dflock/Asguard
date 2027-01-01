@@ -56,6 +56,22 @@ URLs are percent-encoded, and output paths aren't. `files/My CV.pdf` is `/files/
 
 Two sources with one output file is an `output-collision` error that names both, and only the first is written. Published Pages come first, in path order, then Static Files. A Draft claims its URL only when Drafts are published. A theme Asset gives way to a Page or Static File without an error, so a site can replace an Asset.
 
+## Links between Pages
+
+Link to another Page with an xref to its source file. Asguard writes the target's URL, whatever `url_style` and `page_url` make it:
+
+```asciidoc
+See xref:../guide/install.adoc[the install guide] and xref:../guide/install.adoc#prereqs[].
+```
+
+- A relative target is resolved from the folder of the file the xref is written in. In a Partial, that's the Partial's folder, not the folder of the Page that includes it. So a Partial that Pages in different folders include links to the same place from all of them. Asciidoctor resolves it from the Page instead, because it pastes an include in as text.
+- `other.adoc`, `other.adoc#id`, `other#id`, `other#` and `<<other.adoc>>` all name `other.adoc`.
+- With no link text, the link gets the target's reftext, or else its title: the Page's title, or the title of the section or block that `#id` names.
+- `<<knuth84>>`, an ID the Page doesn't define, links to the Page that does, if exactly one published Page does. A shared bibliography Page works like this.
+- A Draft is a target only when Drafts are published.
+
+A target that doesn't resolve is rendered as acdc renders it, such as `missing.html`. `asguard check` will report it (#15).
+
 ## Pelican's URLs
 
 The author's site keeps Pelican's URLs with:

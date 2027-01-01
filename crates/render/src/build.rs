@@ -10,6 +10,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -24,6 +25,7 @@ use asguard_core::{
     meta::{PageMeta, locate_entry, page_meta},
     site::{Page, Parsed, SiteModel, StaticFile, index_page},
     urls::{self, Url, UrlRules},
+    xrefs::Links,
 };
 use minijinja::{Value, context, value::Serde};
 use rayon::prelude::*;
@@ -167,19 +169,29 @@ pub fn build(site: &SiteConfig, site_dir: &Path) -> Report {
     report.timings.site_model = started.elapsed();
 
     let render_started = Instant::now();
-    let rendered: Vec<(Rendered, Vec<Diagnostic>)> = report
-        .site
+    // Rendering resolves xrefs against the whole Site Model (#14), so it's
+    // shared with every thread's converter, then taken back.
+    let links = Arc::new(Links::new(
+        Arc::new(std::mem::take(&mut report.site)),
+        &shared.content_dir,
+        site.publish_drafts,
+    ));
+    let rendered: Vec<(Rendered, Vec<Diagnostic>)> = links
+        .model()
         .pages
         .par_iter()
         .zip(kept.par_iter())
         .map_init(
-            || Processor::new(site).map_err(|err| err.to_string()),
+            || Processor::with_links(site, Arc::clone(&links)).map_err(|err| err.to_string()),
             |processor, (page, document)| match processor {
                 Ok(processor) => render_page(&shared, processor, page, document),
                 Err(err) => (Rendered::Failed, vec![processor_error(err)]),
             },
         )
         .collect();
+    let model = Arc::clone(links.model());
+    drop(links);
+    report.site = Arc::try_unwrap(model).unwrap_or_else(|model| (*model).clone());
     report.timings.render = render_started.elapsed();
     let copy_started = Instant::now();
     let copied: Vec<(Copied, Option<Diagnostic>)> = statics
@@ -590,7 +602,7 @@ fn render_page(
 ) -> (Rendered, Vec<Diagnostic>) {
     let path = shared.content_dir.join(&page.source);
     let mut diagnostics = Vec::new();
-    let html = match processor.render(&kept.parsed) {
+    let html = match processor.render_page(&kept.parsed, &page.source) {
         Ok(rendered) => {
             diagnostics.extend(
                 rendered

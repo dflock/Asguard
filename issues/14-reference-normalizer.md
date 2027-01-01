@@ -2,6 +2,8 @@
 
 **Milestone:** M2 · **Depends on:** [#13](13-urls.md), [#12](12-site-model.md) · **Plan:** §4 Cross-page xrefs
 
+**Status:** implemented (2027-01-01) in `asguard_core::xrefs`, with a resolver on the render phase's converters (`docs/urls.md`, "Links between Pages"). On the converted site, all 22 file xrefs resolve to their target's Site Model URL, including the one in a Partial. The spike's 24 also counted links already written as URLs. Links to posts get Pelican's URLs with #19. Decided while doing this: the migration now writes targets in a Partial relative to the Partial, as the plan says, not relative to the including Page; targets that don't resolve keep acdc's default until #15 reports them; `:xrefstyle:` across Pages is post-v1; `<<other.adoc>>`, which acdc treats as a local ID, names the Page, as in Asciidoctor.
+
 ## Why
 
 Relative xrefs, including those inside includes, must become the target's real URL. acdc's conversion-time resolver (#649) does this without an extension registry. A reference normalizer was the original plan, but it needs a registry, and a registry turns off acdc's compact storage (1.7× the memory).

@@ -16,3 +16,4 @@ Posts keep `/blog/{year}/{month}/{day}/{slug}/`.
 ## Done when
 
 - Every post URL matches Pelican's.
+- Every xref to a post renders with Pelican's URL (the 22 file xrefs on the converted site, #14).

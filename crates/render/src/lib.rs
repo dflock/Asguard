@@ -2,8 +2,15 @@
 //! layouts. See `asguard-plan-v5.md` §3 and §5.
 
 use acdc_converters_core::document_attribute_text;
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
 use acdc_converters_core::{
     Converter as _, Diagnostics, Options as ConverterOptions, Warning, WarningSource,
+    xref::ReferenceResolution,
 };
 use acdc_converters_html::{Converter, HtmlVariant, RenderOptions};
 use acdc_parser::{AttributeValue, IncludeLoader, Options, ParseResult, SafeMode};
@@ -11,6 +18,7 @@ use asguard_core::{
     cascade::PageAttributes,
     config::{self, SiteConfig},
     parse::parser_options,
+    xrefs::Links,
 };
 
 pub mod build;
@@ -49,10 +57,42 @@ impl Processor {
     ///
     /// Returns acdc's error when an attribute value is invalid.
     pub fn new(site: &SiteConfig) -> Result<Self, Error> {
-        let converter_options = ConverterOptions::builder()
+        Self::build(site, None)
+    }
+
+    /// Like [`Processor::new`], with xrefs resolved to the URLs of the Pages
+    /// in `links` (#14). Render with [`Processor::render_page`], so the
+    /// resolver knows which Page an xref is in.
+    ///
+    /// # Errors
+    ///
+    /// Returns acdc's error when an attribute value is invalid.
+    pub fn with_links(site: &SiteConfig, links: Arc<Links>) -> Result<Self, Error> {
+        Self::build(site, Some(links))
+    }
+
+    fn build(site: &SiteConfig, links: Option<Arc<Links>>) -> Result<Self, Error> {
+        let mut converter_options = ConverterOptions::builder()
             .safe_mode(SafeMode::Unsafe)
-            .embedded(true)
-            .build();
+            .embedded(true);
+        if let Some(links) = links {
+            converter_options = converter_options.reference_resolver(move |xref| {
+                let chain = xref.location().start().include_chain();
+                let resolved = CURRENT_PAGE.with_borrow(|page| {
+                    links.resolve(
+                        page,
+                        chain.into_iter().flatten(),
+                        xref.target(),
+                        xref.target_is_local(),
+                    )
+                })?;
+                Some(ReferenceResolution {
+                    url: Some(resolved.url),
+                    text: resolved.text,
+                })
+            });
+        }
+        let converter_options = converter_options.build();
         let converter = Converter::new(converter_options, with_highlighting(parser_options(site)))?;
         let converter = match site.html_variant {
             config::HtmlVariant::Standard => converter,
@@ -80,6 +120,19 @@ impl Processor {
             .build()?)
     }
 
+    /// Render the Page `source`, a path in the Content Folder, as embedded
+    /// HTML. Its xrefs resolve from `source` when the processor has links.
+    ///
+    /// # Errors
+    ///
+    /// Returns acdc's error when the document can't be rendered.
+    pub fn render_page(&self, parsed: &ParseResult, source: &Path) -> Result<Rendered, Error> {
+        CURRENT_PAGE.with_borrow_mut(|page| source.clone_into(page));
+        let rendered = self.render(parsed);
+        CURRENT_PAGE.with_borrow_mut(PathBuf::clear);
+        rendered
+    }
+
     /// Render a parsed Page as embedded HTML.
     ///
     /// # Errors
@@ -105,6 +158,13 @@ impl Processor {
             warnings,
         })
     }
+}
+
+thread_local! {
+    /// The Page being rendered on this thread, for the xref resolver: acdc
+    /// sets the resolver once per converter and doesn't say which document
+    /// it's converting. Building a converter per Page is the alternative.
+    static CURRENT_PAGE: RefCell<PathBuf> = const { RefCell::new(PathBuf::new()) };
 }
 
 /// The site's CSS for highlighted source blocks, when `highlight-css` is
