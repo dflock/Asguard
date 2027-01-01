@@ -51,7 +51,7 @@ BINARY = ROOT / "target" / "release" / "asguard"
 
 TIMINGS = re.compile(r"^Timings: (.*)$", re.MULTILINE)
 WROTE = re.compile(r"^Wrote (\d+) Pages?", re.MULTILINE)
-PHASES = ["Site Model", "rendering", "copying", "build", "diagnostics"]
+PHASES = ["Site Model", "checks", "rendering", "copying", "build", "diagnostics"]
 
 
 def main() -> int:

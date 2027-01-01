@@ -26,7 +26,7 @@ Each run is `asguard build --timings` as a child process:
 
 - **Time:** the wall time of the fastest run, because it's the least affected by whatever else the machine is doing.
 - **Memory:** the median peak resident size, from `wait4`.
-- **Phases:** the times from `--timings`: Site Model, rendering, copying, the whole build, and printing diagnostics. They show which phase changed, but they don't fail the check.
+- **Phases:** the times from `--timings`: Site Model, checks, rendering, copying, the whole build, and printing diagnostics. They show which phase changed, but they don't fail the check.
 
 A check fails when either of these is true:
 

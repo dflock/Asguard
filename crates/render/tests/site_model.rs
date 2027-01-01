@@ -98,7 +98,13 @@ fn guide_site(name: &str) -> (PathBuf, SiteModel) {
         ],
     );
     let report = run(&site);
-    assert_eq!(report.diagnostics, []);
+    // The guide's PDF, its icon and its xref to a Draft don't resolve.
+    let codes: Vec<&str> = report
+        .diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic.code.as_str())
+        .collect();
+    assert_eq!(codes, ["draft-link", "broken-image", "broken-link"]);
     (site, report.site)
 }
 
@@ -344,6 +350,7 @@ fn summaries_follow_the_plan_rule() {
                 "= N\n\n== First\n\nIn the section.\n\n=== Nested\n\nNot this.\n",
             ),
             ("content/empty.adoc", "= E\n"),
+            ("content/figure/a.png", "png"),
         ],
     );
     let report = run(&site);

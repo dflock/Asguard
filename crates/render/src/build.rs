@@ -25,6 +25,7 @@ use asguard_core::{
     meta::{PageMeta, locate_entry, page_meta},
     site::{Page, Parsed, SiteModel, StaticFile, index_page},
     urls::{self, Url, UrlRules},
+    validate::Validator,
     xrefs::Links,
 };
 use minijinja::{Value, context, value::Serde};
@@ -42,7 +43,7 @@ pub struct Report {
     /// Every problem, in a stable order: discovery, `_attributes.adoc`
     /// files, then each file in path order.
     pub diagnostics: Vec<Diagnostic>,
-    /// Pages written.
+    /// Pages written, or for [`check`], Pages that would be.
     pub pages: usize,
     /// Drafts rendered but not written, because `publish_drafts` is off.
     pub drafts: usize,
@@ -63,6 +64,8 @@ pub struct Report {
 pub struct Timings {
     /// The Site Model: discovery, parsing and Indexing.
     pub site_model: Duration,
+    /// Checking xrefs, images and links against the Site Model.
+    pub checks: Duration,
     /// Rendering the Pages into their layouts and writing them.
     pub render: Duration,
     /// Copying the Static Files and theme Assets.
@@ -108,6 +111,8 @@ struct Shared<'a> {
     site_view: Value,
     highlight: Option<HighlightCss>,
     rules: UrlRules,
+    /// Whether to write output: off for [`check`].
+    write: bool,
 }
 
 /// The folder in the Output Folder that a Theme's Assets are copied to, so
@@ -117,6 +122,18 @@ pub const THEME_OUTPUT_DIR: &str = "theme";
 /// Build the site in `site_dir` into its Output Folder.
 #[must_use]
 pub fn build(site: &SiteConfig, site_dir: &Path) -> Report {
+    run(site, site_dir, true)
+}
+
+/// Check the site in `site_dir`: everything [`build`] does, including
+/// rendering into layouts, but nothing is written or copied. `Report::pages`
+/// counts the Pages that would be written, and nothing is copied.
+#[must_use]
+pub fn check(site: &SiteConfig, site_dir: &Path) -> Report {
+    run(site, site_dir, false)
+}
+
+fn run(site: &SiteConfig, site_dir: &Path, write: bool) -> Report {
     let started = Instant::now();
     let mut report = Report::default();
     let Some((discovery, cascade, rules)) = start(site, site_dir, &mut report) else {
@@ -133,7 +150,7 @@ pub fn build(site: &SiteConfig, site_dir: &Path) -> Report {
         &mut report.diagnostics,
     );
 
-    let highlight = highlight_css(site, &output_dir, &mut report.diagnostics);
+    let highlight = highlight_css(site, &output_dir, write, &mut report.diagnostics);
     let site_view = site_view(site, highlight.as_ref());
     let layouts = Layouts::new(site, site_dir);
     report.diagnostics.extend(layouts.duplicates());
@@ -147,6 +164,7 @@ pub fn build(site: &SiteConfig, site_dir: &Path) -> Report {
         site_view,
         highlight,
         rules,
+        write,
     };
 
     let (mut per_page, mut kept) = index_pages(&shared, &pages, &mut report.site);
@@ -168,14 +186,18 @@ pub fn build(site: &SiteConfig, site_dir: &Path) -> Report {
         .collect();
     report.timings.site_model = started.elapsed();
 
-    let render_started = Instant::now();
-    // Rendering resolves xrefs against the whole Site Model (#14), so it's
-    // shared with every thread's converter, then taken back.
+    // Checks and rendering resolve xrefs against the whole Site Model (#14),
+    // so it's shared with every thread's converter, then taken back.
+    let checks_started = Instant::now();
     let links = Arc::new(Links::new(
         Arc::new(std::mem::take(&mut report.site)),
         &shared.content_dir,
         site.publish_drafts,
     ));
+    add_checks(&links, site_dir, &mut per_page);
+    report.timings.checks = checks_started.elapsed();
+
+    let render_started = Instant::now();
     let rendered: Vec<(Rendered, Vec<Diagnostic>)> = links
         .model()
         .pages
@@ -194,10 +216,14 @@ pub fn build(site: &SiteConfig, site_dir: &Path) -> Report {
     report.site = Arc::try_unwrap(model).unwrap_or_else(|model| (*model).clone());
     report.timings.render = render_started.elapsed();
     let copy_started = Instant::now();
-    let copied: Vec<(Copied, Option<Diagnostic>)> = statics
-        .par_iter()
-        .map(|copy| copy_static(&shared, &copy.source, &copy.url.output))
-        .collect();
+    let copied: Vec<(Copied, Option<Diagnostic>)> = if write {
+        statics
+            .par_iter()
+            .map(|copy| copy_static(&shared, &copy.source, &copy.url.output))
+            .collect()
+    } else {
+        Vec::new()
+    };
     report.timings.copy = copy_started.elapsed();
     drop(kept);
 
@@ -435,10 +461,22 @@ fn claim_urls(
         .collect()
 }
 
-/// Write the highlight stylesheet, when the site has one.
+/// Check every Page's xrefs, images and links (#15), and add the
+/// diagnostics to each Page's, after its Indexing ones.
+fn add_checks(links: &Links, site_dir: &Path, per_page: &mut PerPage) {
+    let checked = Validator::new(links, site_dir).check_all();
+    let slots = per_page.iter_mut().filter(|(parsed, _)| *parsed);
+    for ((_, diagnostics), found) in slots.zip(checked) {
+        diagnostics.extend(found);
+    }
+}
+
+/// Make the highlight stylesheet, when the site has one, and write it
+/// unless `write` is off.
 fn highlight_css(
     site: &SiteConfig,
     output_dir: &Path,
+    write_it: bool,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<HighlightCss> {
     let highlight = Processor::new(site)
@@ -452,6 +490,9 @@ fn highlight_css(
         })
         .ok()??;
     let path = output_dir.join(HIGHLIGHT_CSS);
+    if !write_it {
+        return Some(highlight);
+    }
     if let Err(err) = write(&path, highlight.css.as_bytes()) {
         diagnostics.push(unwritable(&path, &err));
         return None;
@@ -552,7 +593,13 @@ fn index_one(shared: &Shared<'_>, processor: &Processor, source: &Path) -> Index
     let Some((text, parsed, tree)) = parse_page(shared, processor, &path, &mut diagnostics) else {
         return (None, diagnostics);
     };
-    diagnostics.extend(found::diagnostics(&parsed, &tree));
+    // acdc warns about a local ID the Page doesn't define, but another Page
+    // may define it (#14). The checks report the ones that don't resolve.
+    diagnostics.extend(
+        found::diagnostics(&parsed, &tree)
+            .into_iter()
+            .filter(|diagnostic| diagnostic.code != "unresolved-reference"),
+    );
     let doc = parsed.document();
     let (meta, problems) = page_meta(doc, &path, &text, shared.site);
     diagnostics.extend(problems);
@@ -602,7 +649,8 @@ fn render_page(
 ) -> (Rendered, Vec<Diagnostic>) {
     let path = shared.content_dir.join(&page.source);
     let mut diagnostics = Vec::new();
-    let html = match processor.render_page(&kept.parsed, &page.source) {
+    let folder = path.parent().unwrap_or(shared.content_dir.as_path());
+    let html = match processor.render_page(&kept.parsed, &page.source, folder) {
         Ok(rendered) => {
             diagnostics.extend(
                 rendered
@@ -648,6 +696,9 @@ fn render_page(
     };
     if page.meta.draft && !shared.site.publish_drafts {
         return (Rendered::Draft, diagnostics);
+    }
+    if !shared.write {
+        return (Rendered::Written, diagnostics);
     }
     let path = shared.output_dir.join(&page.output);
     match write(&path, html.as_bytes()) {

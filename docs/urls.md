@@ -70,7 +70,7 @@ See xref:../guide/install.adoc[the install guide] and xref:../guide/install.adoc
 - `<<knuth84>>`, an ID the Page doesn't define, links to the Page that does, if exactly one published Page does. A shared bibliography Page works like this.
 - A Draft is a target only when Drafts are published.
 
-A target that doesn't resolve is rendered as acdc renders it, such as `missing.html`. `asguard check` will report it (#15).
+A target that doesn't resolve is rendered as acdc renders it, such as `missing.html`, and the build reports it as an error (`docs/diagnostics.md`, "Checks and `asguard check`").
 
 ## Pelican's URLs
 

@@ -1,6 +1,6 @@
 # Diagnostics
 
-Asguard reports every problem as a diagnostic on standard error: acdc's warnings and parse errors, include problems, `site.toml` errors and, later, Asguard's own checks. Warnings come from the parse result, not from logs.
+Asguard reports every problem as a diagnostic on standard error: acdc's warnings and parse errors, include problems, `site.toml` errors and Asguard's own checks. Warnings come from the parse result, not from logs.
 
 ## Severity and failure level
 
@@ -15,6 +15,19 @@ Each diagnostic is an `error`, a `warning` or `info`. The failure level decides 
 Set it with `failure_level` in `site.toml`, or `--failure-level` on the command line, which wins. Output is written either way. A `site.toml` that can't be used always fails, because nothing can be built without it.
 
 Includes that are missing, refused by the sandbox, or over a size limit are errors. Other acdc warnings keep acdc's severity. `--strict` (#16) will promote recovered content and undefined attributes to errors.
+
+## Checks and `asguard check`
+
+Every build checks each Page's xrefs, images and local links against the Site Model. All of these are errors:
+
+- **Xrefs** must name a Page, and after `#`, an ID it defines. A relative target is resolved from the file the xref is written in (`docs/urls.md`, "Links between Pages"). A local ID the Page doesn't define, such as `<<knuth84>>`, must be defined by exactly one other published Page. This check replaces acdc's `unresolved-reference` warning, which doesn't know about other Pages.
+- **Images** are checked where the browser fetches them: the Page's `imagesdir` and the target, resolved against the Page's URL. So with `indexify`, `image::diagram.png[]` in `posts/foo.adoc` is fetched from `/posts/foo/diagram.png`, not from the folder the source is in. Something must be published there.
+- **Inline SVGs** (`opts=inline`) are read by acdc, from the Page's folder. The file must exist, inside the Site Directory. A root-relative target such as `/images/x.svg` would be read from the filesystem's root, so it's an error too.
+- **Local links**, `link:` targets and image `link=` targets, must reach a published Page or file, or a folder with a published `index.html`. On a Page, a `#fragment` must be one of its IDs. Links with a scheme, such as `https:` or `mailto:`, aren't checked.
+- **Links to Drafts.** A published Page that links to a Draft that isn't published is an error, because the link is broken in that build. A Draft's own links to Drafts aren't errors.
+- **Includes** that are missing, refused by the sandbox, or over a size limit, as above.
+
+`asguard check` runs the whole build, including rendering into layouts, so converter warnings and layout errors are found too, but it writes and copies nothing. It ends with a summary, such as `Checked 71 Pages: 3 errors, 20 warnings`, and its exit status follows the failure level, as `build`'s does.
 
 ## Human output
 
@@ -79,6 +92,13 @@ The default, `--log-format human`, shows each diagnostic with its file, line and
 | `highlight-style-mismatch` | A Page's `highlight-style` isn't the site's, so its source blocks get the wrong colours |
 | `output-collision` | Two files would be written to one output path; only the first is written (`docs/urls.md`) |
 | `no-url` | A Page's `page_url` uses a `{<name>}` placeholder the Page doesn't set, or gives a URL with an empty, `.` or `..` part; the Page isn't written |
+| `broken-xref` | An xref names a file that isn't a Page, a path outside the Content Folder, or an ID no Page defines |
+| `ambiguous-xref` | A local ID the Page doesn't define is defined on more than one other Page |
+| `broken-anchor` | An xref or link names a Page, but the Page has no such ID |
+| `broken-image` | Nothing is published where an image is fetched from, or an `opts=inline` SVG doesn't exist |
+| `image-outside-site` | An `opts=inline` SVG would be read from outside the Site Directory |
+| `broken-link` | Nothing is published where a local link points |
+| `draft-link` | A published Page links to a Draft that isn't published |
 | `output-unwritable` | A file couldn't be written to the Output Folder |
 | `static-copy` | A Static File couldn't be copied |
-| Others | acdc's warning kinds, such as `missing-attribute`, `unresolved-reference` and `section-level-out-of-sequence` |
+| Others | acdc's warning kinds, such as `missing-attribute` and `section-level-out-of-sequence` |

@@ -13,4 +13,5 @@ pub mod meta;
 pub mod parse;
 pub mod site;
 pub mod urls;
+pub mod validate;
 pub mod xrefs;

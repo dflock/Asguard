@@ -23,7 +23,10 @@ use std::path::{Path, PathBuf};
 use acdc_converters_core::{InlineTextTransform, visitor::is_non_content_block};
 use acdc_parser::{
     ParseResult,
-    ast::{BlockKind, BlockRef, ContentRef, DocumentRef, InlineKind, LocationRef, StructuralRef},
+    ast::{
+        AttributesRef, BlockKind, BlockRef, ContentRef, DocumentRef, InlineKind, LocationRef,
+        StructuralRef,
+    },
 };
 use serde::Serialize;
 
@@ -183,9 +186,18 @@ pub struct Link {
 /// An image.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Image {
+    /// The target as written.
     pub target: String,
+    /// What acdc writes as `src`: the target after the Page's `imagesdir`,
+    /// as a URL the browser resolves against the Page's URL.
+    pub src: String,
     /// `image:` rather than `image::`.
     pub inline: bool,
+    /// An SVG with `opts=inline`: acdc reads the file and puts it in the
+    /// Page, from the Page's folder.
+    pub embedded: bool,
+    /// Its `link=` target, unless that's `self` or `none`.
+    pub link: Option<String>,
     pub location: Location,
 }
 
@@ -296,6 +308,18 @@ pub fn index_page(page: Parsed<'_>) -> Page {
     }
 }
 
+/// Whether `target` starts with a URL scheme, such as `https:` or `data:`.
+#[must_use]
+pub fn has_scheme(target: &str) -> bool {
+    target.split_once(':').is_some_and(|(scheme, _)| {
+        scheme.len() > 1
+            && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    })
+}
+
 /// Content as plain text, as a Page's title is (#7, S2).
 fn plain(content: ContentRef<'_>) -> String {
     InlineTextTransform::default()
@@ -384,11 +408,16 @@ impl<'doc, 'l> Walk<'doc, 'l> {
                 self.content(quote.attribution());
                 self.content(quote.citetitle());
             }
-            BlockKind::Image(image) => self.images.push(Image {
-                target: image.source().to_string(),
-                inline: false,
-                location: (self.locate)(block.location()),
-            }),
+            BlockKind::Image(image) => {
+                let metadata = block.metadata();
+                self.image(
+                    image.source().to_string(),
+                    false,
+                    metadata.attributes(),
+                    metadata.options().contains("inline"),
+                    block.location(),
+                );
+            }
             _ => {}
         }
     }
@@ -416,15 +445,54 @@ impl<'doc, 'l> Walk<'doc, 'l> {
                     self.content(Some(url.text()));
                 }
                 InlineKind::Autolink(url) => self.link(url.target().to_string(), node.location()),
-                InlineKind::Image(image) => self.images.push(Image {
-                    target: image.source().to_string(),
-                    inline: true,
-                    location: (self.locate)(node.location()),
-                }),
+                InlineKind::Image(image) => self.image(
+                    image.source().to_string(),
+                    true,
+                    image.attributes(),
+                    image.options().contains("inline"),
+                    node.location(),
+                ),
                 InlineKind::Formatted(span) => self.content(Some(span.content())),
                 _ => {}
             }
         }
+    }
+
+    fn image(
+        &mut self,
+        target: String,
+        inline: bool,
+        attributes: AttributesRef<'_>,
+        opts_inline: bool,
+        location: LocationRef<'_>,
+    ) {
+        let text = |name: &str| {
+            attributes
+                .get(name)
+                .and_then(acdc_parser::ast::AttributeValueRef::as_str)
+                .map(str::to_owned)
+        };
+        let svg = text("format").as_deref() == Some("svg") || target.contains(".svg");
+        let imagesdir = self
+            .doc
+            .attributes()
+            .get("imagesdir")
+            .and_then(|value| value.as_str())
+            .filter(|dir| !dir.is_empty());
+        let src = match imagesdir {
+            Some(dir) if !target.starts_with('/') && !has_scheme(&target) => {
+                format!("{}/{target}", dir.trim_end_matches('/'))
+            }
+            _ => target.clone(),
+        };
+        self.images.push(Image {
+            src,
+            target,
+            inline,
+            embedded: svg && opts_inline,
+            link: text("link").filter(|link| link != "self" && link != "none"),
+            location: (self.locate)(location),
+        });
     }
 
     fn link(&mut self, target: String, location: LocationRef<'_>) {

@@ -126,9 +126,17 @@ impl Processor {
     /// # Errors
     ///
     /// Returns acdc's error when the document can't be rendered.
-    pub fn render_page(&self, parsed: &ParseResult, source: &Path) -> Result<Rendered, Error> {
+    ///
+    /// `folder` is the Page's folder, which acdc reads `opts=inline` SVGs
+    /// from.
+    pub fn render_page(
+        &self,
+        parsed: &ParseResult,
+        source: &Path,
+        folder: &Path,
+    ) -> Result<Rendered, Error> {
         CURRENT_PAGE.with_borrow_mut(|page| source.clone_into(page));
-        let rendered = self.render(parsed);
+        let rendered = self.render_with(parsed, Some(folder));
         CURRENT_PAGE.with_borrow_mut(PathBuf::clear);
         rendered
     }
@@ -139,8 +147,13 @@ impl Processor {
     ///
     /// Returns acdc's error when the document can't be rendered.
     pub fn render(&self, parsed: &ParseResult) -> Result<Rendered, Error> {
+        self.render_with(parsed, None)
+    }
+
+    fn render_with(&self, parsed: &ParseResult, folder: Option<&Path>) -> Result<Rendered, Error> {
         let options = RenderOptions {
             embedded: true,
+            source_dir: folder.map(Path::to_owned),
             ..RenderOptions::default()
         };
         let source = WarningSource::new("html");

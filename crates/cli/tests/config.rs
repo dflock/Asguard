@@ -199,6 +199,44 @@ fn build_writes_the_site() {
         .collect();
     assert_eq!(
         phases,
-        ["Site Model", "rendering", "copying", "build", "diagnostics"]
+        [
+            "Site Model",
+            "checks",
+            "rendering",
+            "copying",
+            "build",
+            "diagnostics"
+        ]
     );
+}
+
+#[test]
+fn check_reports_problems_and_writes_nothing() {
+    let site = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli-check");
+    let _ = std::fs::remove_dir_all(&site);
+    std::fs::create_dir_all(site.join("content")).unwrap();
+    std::fs::write(site.join("site.toml"), "title = \"S\"\n").unwrap();
+    std::fs::write(
+        site.join("content/index.adoc"),
+        "= Home\n\nxref:missing.adoc[]\n",
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_asguard"))
+            .arg("--site")
+            .arg(&site)
+            .args(args)
+            .output()
+            .expect("run asguard")
+    };
+    let output = run(&["check"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stdout}");
+    assert_eq!(stdout, "Checked 1 Page: 1 error, 0 warnings\n");
+    assert!(stderr.contains("broken-xref"), "{stderr}");
+    assert!(!site.join("output").exists());
+
+    let output = run(&["check", "--failure-level", "none"]);
+    assert!(output.status.success());
 }

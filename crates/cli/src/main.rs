@@ -62,6 +62,9 @@ enum Command {
         #[arg(long)]
         timings: bool,
     },
+    /// Run every check a build does, including rendering into layouts,
+    /// without writing or copying anything.
+    Check,
     /// Print the site settings with the Profiles applied, as TOML.
     Config,
     /// List the files in the Content Folder and what each is: `page`,
@@ -81,8 +84,9 @@ enum Command {
 fn timings_line(timings: &asguard_render::build::Timings, reporting: Duration) -> String {
     let ms = |duration: Duration| format!("{:.1} ms", duration.as_secs_f64() * 1000.0);
     format!(
-        "Timings: Site Model {}, rendering {}, copying {}, build {}, diagnostics {}",
+        "Timings: Site Model {}, checks {}, rendering {}, copying {}, build {}, diagnostics {}",
         ms(timings.site_model),
+        ms(timings.checks),
         ms(timings.render),
         ms(timings.copy),
         ms(timings.total),
@@ -202,6 +206,23 @@ fn main() -> ExitCode {
             if timings {
                 println!("{}", timings_line(&report.timings, reporting));
             }
+        }
+        Command::Check => {
+            let report = asguard_render::build::check(&site, &cli.site);
+            for diagnostic in &report.diagnostics {
+                let _ = reporter.report(diagnostic);
+            }
+            let drafts = if report.drafts == 0 {
+                String::new()
+            } else {
+                format!(" and {} not published", count(report.drafts, "Draft"))
+            };
+            println!(
+                "Checked {}{drafts}: {}, {}",
+                count(report.pages, "Page"),
+                count(reporter.errors(), "error"),
+                count(reporter.warnings(), "warning"),
+            );
         }
         Command::Files { kind, ignored } => {
             if let Err(code) = files(&site, &cli.site, &kind, ignored, &mut reporter) {
