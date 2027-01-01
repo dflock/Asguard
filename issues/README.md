@@ -43,7 +43,7 @@ Each issue lists what it depends on. Spikes are time-boxed questions that block 
 - [#22](22-listings.md): Declared Listings (after #19, #21, S2)
 - [#23](23-feeds.md): Feeds (after #22)
 - [#24](24-menus.md): Menus (after #13)
-- [#25](25-template-data.md): Template data and the stats layout (after #12, #18, #10)
+- [#25](25-template-data.md): Template data, and the stats layout and charts (after #12, #18, #10)
 - [#26](26-sitemap.md): Sitemap (after #13, #2)
 
 ## M4: redirects and cutover

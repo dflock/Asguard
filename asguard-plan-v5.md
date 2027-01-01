@@ -85,7 +85,7 @@ A throwaway script in `tools/migrate-pelican/` rewrites the content on a branch 
 - **Series:** Pages sharing a `:page-series:` value, ordered by publication date, with `:page-series-order:` to override. Layouts get the previous and next Pages and the position.
 - **Related Pages:** other published Pages in the same Collection, ranked by shared Tags with newer first, up to a configurable count. Unlisted Pages and Drafts are never included.
 - **Word Count:** words of published prose, after includes and conditionals. It includes paragraphs, lists, tables, quotes, admonitions, titles and captions, and excludes source, listing and literal blocks, passthroughs, comments and metadata. A word is a whitespace-separated token with a letter or digit. On the site's published posts that gives 43,435 words where `stats.csv` has 49,722 (`spike/RESULTS.md` §18). The same count drives reading time.
-- **No stats feature.** `site.pages` exposes each Page's Word Count, publication date, Draft flag, title and URL. The site's `stats` layout computes totals with MiniJinja filters. `asguard index --json` writes the Site Model for external scripts. The plot scripts read it, and `stats.sh`, `stats.csv`, `proc_stats.py` and `stats.adoc` are retired.
+- **No stats feature, and no Python.** `site.pages` holds the Pages this build publishes, and `site.drafts` the Drafts it doesn't, so a listing can't leak a Draft by forgetting a filter. Each has its Word Count, dates as objects, title and URL. The site's `stats` layout computes the numbers with MiniJinja's built-in filters (`selectattr`, `groupby`, `sum`, `max`, and `namespace()` for running totals), plus at most a generic thousands-separator filter. It draws the four charts as inline SVG with a `charts.html.jinja` macro file in the theme; the hand-drawn look is an SVG filter and a web font. The page's prose and chart captions stay in `site_stats.adoc`, as Page attributes the layout reads. Every build recomputes the stats, so nothing generated is committed: `stats.sh`, `stats.csv`, `proc_stats.py`, `stats.adoc`, the plot scripts, `index_data.py`, `make_plots.sh` and the plot SVGs are retired. `asguard index --json` stays for external scripts, but the site doesn't use it.
 
 ### Profiles, theme and preview
 
@@ -442,7 +442,7 @@ templates/
   | `content` | Children rendered through the pipeline, with overrides still applied |
   | `default` | acdc's HTML for this node, so a template can wrap it: `<div class="frame">{{ default }}</div>`. Until the render host can capture output as a string, the template is rendered with a sentinel in place of `{{ default }}`, split there, and the halves written around `Next::render`; filters on `default` aren't supported |
   | `page` | Page metadata |
-  | `site` | Read-only Site Model access (including `site.pages`) and `site.keys` (analytics, search and verification IDs) |
+  | `site` | Read-only Site Model access (`site.pages`, the published Pages, and `site.drafts`, the Drafts this build doesn't publish) and `site.keys` (analytics, search and verification IDs) |
 
 - `node` is an SSG-defined view, not the AST. Only `DocumentRef` and `ContentRef` serialize, and the AST still changes between releases, so the view keeps themes stable.
 - **Scope.** Start with admonitions, listings, sidebars, examples, quotes, verse, images, video, tables and sections. Inline overrides (footnotes, xrefs, index terms, STEM) need an upstream inline renderer.

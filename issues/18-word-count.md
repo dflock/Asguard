@@ -2,7 +2,7 @@
 
 **Milestone:** M2 · **Depends on:** [#12](12-site-model.md), [S4](spikes/S4-word-count.md) · **Plan:** GLOSSARY Word Count, §0 Page data
 
-**Status:** implemented (2027-01-01). Indexing counts every Page's words with S4's walk and rule (`asguard_core::words`, `docs/layouts.md` "Word Count"). `page.word_count` and `page.reading_minutes` are in templates and in `asguard index --json`. Reading time is Word Count ÷ `words_per_minute` (default 250, as Pelican's `post_stats`), rounded up. The four plot scripts in the worktree's `content/stats/` read `asguard index --json` through a shared `index_data.py`, and `make_plots.sh` writes `index.json` first. They ran with pandas 3.1, seaborn 0.13 and matplotlib 3.11 in a scratch virtualenv. On the worktree, 64 published posts have 44,711 words.
+**Status:** implemented (2027-01-01). Indexing counts every Page's words with S4's walk and rule (`asguard_core::words`, `docs/layouts.md` "Word Count"). `page.word_count` and `page.reading_minutes` are in templates and in `asguard index --json`. Reading time is Word Count ÷ `words_per_minute` (default 250, as Pelican's `post_stats`), rounded up. The four plot scripts in the worktree's `content/stats/` read `asguard index --json` through a shared `index_data.py`, and `make_plots.sh` writes `index.json` first. This is interim: #25 draws the charts in the theme and retires the scripts, so the site needs no Python. They ran with pandas 3.1, seaborn 0.13 and matplotlib 3.11 in a scratch virtualenv. On the worktree, 64 published posts have 44,711 words.
 
 The S4 sample posts, with the spike's walk on `refs/content` and Asguard on the migrated worktree:
 
