@@ -69,7 +69,7 @@ feeds = { atom = "feeds/all.atom.xml", rss = "feeds/all.rss.xml" }
 These parts of the templates wait for data Asguard doesn't have yet. They render as nothing until then.
 
 - Categories in the header and the sidebar (#21).
-- Related posts and series (#20).
+- Related posts and series (#31). The theme draws Series from `site.pages`.
 - Word count and reading time (#18).
 - The table of contents in the sidebar (#25). Until then acdc places it at the top of the content, as `:toc:` asks.
 - The Listing templates: index, archives, tags, categories, author and drafts (#21, #22).

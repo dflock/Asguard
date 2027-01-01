@@ -1,6 +1,6 @@
-# #31: Cutover
+# #32: Cutover
 
-**Milestone:** M4 · **Depends on:** [#15](15-validation-check.md), [#22](22-listings.md), [#23](23-feeds.md), [#26](26-sitemap.md), [#28](28-htaccess-block.md), [#29](29-url-baseline-check-previous.md) · **Plan:** §0 Cutover gate
+**Milestone:** M4 · **Depends on:** [#15](15-validation-check.md), [#22](22-listings.md), [#23](23-feeds.md), [#26](26-sitemap.md), [#28](28-htaccess-block.md), [#29](29-url-baseline-check-previous.md), [#31](31-series-related.md) · **Plan:** §0 Cutover gate
 
 ## Why
 

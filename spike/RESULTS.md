@@ -613,7 +613,7 @@ These are theme filters, not Asguard features. They need a home: either a small 
 
 ### Not covered
 
-- Pelican's real output, compared side by side. Visual checks are part of the cutover gate (#31).
+- Pelican's real output, compared side by side. Visual checks are part of the cutover gate (#32).
 - `analytics`, `disqus` and `twitter` templates beyond compiling: their settings are off on the live site.
 - Whitespace: compared with Pelican, trimming differs only where the templates use `-` modifiers, which they mostly don't. That isn't checked here and doesn't matter for the gate.
 

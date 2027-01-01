@@ -8,10 +8,10 @@ The theme needs a stable view of Pages and the site, not the AST.
 
 ## Scope
 
-- `page`: metadata, TOC entries as data, Open Graph fields, Series and Related Pages.
+- `page`: metadata, TOC entries as data, Open Graph fields. Related Pages and the theme's Series are #31.
 - Value shapes from S1: dates as objects (`year`, `month`, `day`, `isoformat()`); a paginator page with methods (`has_previous()` and so on); Tags and Categories that print as their name, have `url` and `slug`, and define `custom_cmp` so `|sort` works; the template name and output path in every context.
 - Titles are plain text: the title plus `: ` and the subtitle when acdc split one off (23 pages have one). Never `header.title()` alone (S2).
-- `site`: menus; `site.pages`, the Pages this build publishes; `site.drafts`, the Drafts it doesn't publish (empty with `publish_drafts`, when they're in `site.pages`). Each has Word Count, reading time, dates as objects, the Draft and Unlisted flags, title, URL and source.
+- `site`: menus; `site.pages`, the Pages this build publishes; `site.drafts`, the Drafts it doesn't publish (empty with `publish_drafts`, when they're in `site.pages`). Each item has the same fields as `page`, apart from `content`: Word Count, reading time, dates as objects, the Draft and Unlisted flags, title, URL, source, Tags and Page attributes. So a theme can find a Series by `attributes.series` (#31).
 - A generic thousands-separator filter, if MiniJinja's formatting can't print `44,711`. Nothing stats-specific goes into Asguard.
 - In the site (the worktree until cutover), no Python:
   - `site_stats.adoc` keeps its prose, sets `:page-layout: stats`, and gives the chart captions as Page attributes;

@@ -36,7 +36,7 @@ The site's own theme is the first theme, and the real test of the template data 
 - **Fixes on the way:** the article's JSON-LD is valid JSON now; `period_archives` groups by month and names the month; `tags` and `categories` had a comment inside a tag. Reviews get a "Date:" row with the gig date, since `page.pubdate` is now the review's own date (#7).
 - **Shared:** the related-posts block is one include, `related-posts.html.jinja`, for articles and reviews.
 - **Checked** with headless Firefox on a scratch copy of `refs/content`: the review, a post and a page match Pelican's look, apart from the stubs below and the URLs (#13). `crates/render/tests/blueprint.rs` builds a post, a review and a page with the theme, and renders each Listing template with stub data.
-- **Stubs until later issues:** Categories (#21), related posts and series (#20), word count (#18), the sidebar table of contents (#25), Listings (#21, #22).
+- **Stubs until later issues:** Categories (#21), related posts and series (#31), word count (#18), the sidebar table of contents (#25), Listings (#21, #22).
 - **Not done:** the footer still says "Powered by Pelican". The Pelican-only files (`README.md`, `pyproject.toml`, `poetry.lock`) were copied with the rest.
 
 ## Done when

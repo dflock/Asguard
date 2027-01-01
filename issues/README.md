@@ -38,13 +38,13 @@ Each issue lists what it depends on. Spikes are time-boxed questions that block 
 ## M3: Collection and Listings
 
 - [#19](19-blog-collection.md): Blog Collection and permalinks (after #13)
-- [#20](20-series-related.md): Series and Related Pages (after #19)
 - [#21](21-taxonomies-slugs.md): Pelican-compatible slugs, Categories and Tags (after #19, S3)
 - [#22](22-listings.md): Declared Listings (after #19, #21, S2)
 - [#23](23-feeds.md): Feeds (after #22)
 - [#24](24-menus.md): Menus (after #13)
 - [#25](25-template-data.md): Template data, and the stats layout and charts (after #12, #18, #10)
 - [#26](26-sitemap.md): Sitemap (after #13, #2)
+- [#31](31-series-related.md): Series in the theme, and Related Pages (after #19, #21, #25). Was #20
 
 ## M4: redirects and cutover
 
@@ -52,7 +52,7 @@ Each issue lists what it depends on. Spikes are time-boxed questions that block 
 - [#28](28-htaccess-block.md): Generated block in `.htaccess` (after #27)
 - [#29](29-url-baseline-check-previous.md): URL baseline and `asguard check --previous` (after #13, #26)
 - [#30](30-serve.md): `asguard serve` (after #9)
-- [#31](31-cutover.md): Cutover (after #15, #22, #23, #26, #28, #29)
+- [#32](32-cutover.md): Cutover (after #15, #22, #23, #26, #28, #29, #31)
 
 ## Upstream
 
