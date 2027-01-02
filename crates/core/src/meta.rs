@@ -17,9 +17,10 @@ use jiff::{
 use serde::{Serialize, Serializer};
 
 use crate::{
-    collections::date_prefix,
+    collections::{Membership, date_prefix},
     config::SiteConfig,
     diagnostics::{Diagnostic, Severity},
+    taxonomy::{slugify, split_tags},
 };
 
 /// The prefix of Page attributes, which templates see without it.
@@ -27,7 +28,7 @@ pub const PAGE_PREFIX: &str = "page-";
 
 /// What a Page's header says about it. Templates see it as `page`, with
 /// dates as RFC 3339 text such as `2024-05-08T14:30:00-07:00`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct PageMeta {
     /// The title as plain text, with the subtitle joined back on after `: `.
     /// `None` when the Page has no title.
@@ -42,8 +43,24 @@ pub struct PageMeta {
     pub description: Option<String>,
     /// `:keywords:`, split at commas.
     pub keywords: Vec<String>,
-    /// `:page-tags:` split at commas, or else the keywords.
+    /// The Tags, by their display names (see [`crate::taxonomy`]), in the
+    /// order written. Until the Site Model has every Page, they're as
+    /// written.
     pub tags: Vec<String>,
+    /// `:page-tags:` split on `;` if it has one, or else on `,`, or else
+    /// the keywords. One of each Tag, by slug, and none with an empty slug.
+    #[serde(skip)]
+    pub written_tags: Vec<String>,
+    /// The slug of each of `written_tags`.
+    pub tag_slugs: Vec<String>,
+    /// The Category's display name. Only a Page in a Collection has one:
+    /// `:page-category:`, or else the first folder below the Collection's.
+    pub category: Option<String>,
+    /// The Category as written.
+    #[serde(skip)]
+    pub written_category: Option<String>,
+    /// The Category's slug.
+    pub category_slug: Option<String>,
     /// `:page-draftdate:`, in the site time zone.
     #[serde(serialize_with = "rfc3339")]
     pub draftdate: Option<ZonedDateTime>,
@@ -96,15 +113,16 @@ pub(crate) fn rfc3339<S: Serializer>(
 }
 
 /// Read the metadata of `doc`, the parse of the Page at `page`. `source` is
-/// the Page's text, used to locate problems. `collection` is the name of the
-/// Collection the Page is in. Problems with dates come back as diagnostics.
+/// the Page's text, used to locate problems. `collection` is the Collection
+/// the Page is in. Problems with dates, Tags and the Category come back as
+/// diagnostics.
 #[must_use]
 pub fn page_meta(
     doc: DocumentRef<'_>,
     page: &Path,
     source: &str,
     site: &SiteConfig,
-    collection: Option<&str>,
+    collection: Option<&Membership<'_>>,
 ) -> (PageMeta, Vec<Diagnostic>) {
     let attributes = doc.attributes();
     let text = |name: &str| {
@@ -168,10 +186,9 @@ pub fn page_meta(
     );
 
     let keywords = list(text("keywords").as_deref());
-    let tags = match text("page-tags") {
-        Some(tags) => list(Some(&tags)),
-        None => keywords.clone(),
-    };
+    let terms = Terms::new(&text, &keywords, collection, |diagnostic, entry| {
+        diagnostics.push(locate_entry(diagnostic, page, source, entry));
+    });
     let meta = PageMeta {
         title: title(doc),
         authors: authors(doc, site),
@@ -181,7 +198,12 @@ pub fn page_meta(
         }),
         description: text("description"),
         keywords,
-        tags,
+        tags: terms.tags.clone(),
+        written_tags: terms.tags,
+        tag_slugs: terms.tag_slugs,
+        category: terms.category.clone(),
+        written_category: terms.category,
+        category_slug: terms.category_slug,
         draftdate,
         pubdate,
         revdate,
@@ -190,7 +212,7 @@ pub fn page_meta(
         draft,
         unlisted: is_set(attributes, "page-unlisted"),
         attributes: page_attributes(attributes),
-        collection: collection.map(str::to_owned),
+        collection: collection.map(|collection| collection.name.to_owned()),
         url_date,
     };
     (meta, diagnostics)
@@ -282,6 +304,89 @@ fn page_attributes(attributes: DocumentAttributesRef<'_>) -> BTreeMap<String, St
             Some((key.to_owned(), value.to_owned()))
         })
         .collect()
+}
+
+/// A Page's Tags and Category as written, with their slugs.
+struct Terms {
+    tags: Vec<String>,
+    tag_slugs: Vec<String>,
+    category: Option<String>,
+    category_slug: Option<String>,
+}
+
+impl Terms {
+    /// From the header's `text`, the Page's `keywords` and its Collection.
+    /// Each problem goes to `report`, with the entry to point at.
+    fn new(
+        text: &impl Fn(&str) -> Option<String>,
+        keywords: &[String],
+        collection: Option<&Membership<'_>>,
+        mut report: impl FnMut(Diagnostic, &str),
+    ) -> Self {
+        let (written, entry) = match text("page-tags") {
+            Some(tags) => (split_tags(&tags), "page-tags"),
+            None => (keywords.to_vec(), "keywords"),
+        };
+        let mut tags = Vec::new();
+        let mut tag_slugs = Vec::new();
+        for tag in written {
+            let slug = slugify(&tag);
+            if slug.is_empty() {
+                report(empty_slug("Tag", &tag), entry);
+            } else if !tag_slugs.contains(&slug) {
+                tags.push(tag);
+                tag_slugs.push(slug);
+            }
+        }
+        let written = text("page-category");
+        let category = match (collection, written) {
+            (Some(_), Some(category)) => Some(category),
+            (Some(collection), None) => collection.subfolder.clone(),
+            (None, Some(category)) => {
+                report(
+                    Diagnostic::new(
+                        Severity::Warning,
+                        "category-outside-collection",
+                        format!(
+                            "this Page isn't in a Collection, so its Category `{category}` is ignored"
+                        ),
+                    )
+                    .with_advice(
+                        "Only a Collection's Pages have Categories. Move the Page into a Collection's folder, or remove `:page-category:`.",
+                    ),
+                    "page-category",
+                );
+                None
+            }
+            (None, None) => None,
+        };
+        let (category, category_slug) = match category {
+            Some(category) => {
+                let slug = slugify(&category);
+                if slug.is_empty() {
+                    report(empty_slug("Category", &category), "page-category");
+                    (None, None)
+                } else {
+                    (Some(category), Some(slug))
+                }
+            }
+            None => (None, None),
+        };
+        Self {
+            tags,
+            tag_slugs,
+            category,
+            category_slug,
+        }
+    }
+}
+
+fn empty_slug(kind: &str, value: &str) -> Diagnostic {
+    Diagnostic::new(
+        Severity::Warning,
+        "empty-slug",
+        format!("the {kind} `{value}` has no letters or digits for a slug, so it's ignored"),
+    )
 }
 
 /// Comma-separated values, trimmed, without empty ones.

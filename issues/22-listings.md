@@ -16,6 +16,7 @@ Nothing appears that `site.toml` doesn't declare.
   - the source, in order: `:description:`, `[abstract]`, then the preamble's top-level blocks within `summary-words` (default 140), always up to and including the first paragraph, then the first section's blocks if there's no preamble;
   - an HTML cleaning pass with an HTML rewriter: remove the footnotes `<div>` and `id` attributes, and point `href="#…"` at the Page's URL.
 - Titles in Listings are the Page's plain-text title, escaped by the template (S2).
+- Decide whether a Tag or Category used only by Drafts gets a Listing page in a published build. The Site Model has every Tag, Drafts included (#21). Pelican's `drafts` plugin wrote an empty page for each of the 62 Tags the worktree's Drafts use alone (`output/tag/andrew-gallant.html` and others, 2026-04-01), and `asguard check --previous` (#29) would report them as gone.
 
 ## Done when
 

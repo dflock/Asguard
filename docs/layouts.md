@@ -32,7 +32,9 @@ When neither folder has a `page` layout, Asguard uses a minimal one of its own. 
 | `content` | The Page's HTML |
 | `page.title` | The title as plain text (see `docs/page-metadata.md`) |
 | `page.authors` | A list, each with `name` and `email` |
-| `page.slug`, `page.description`, `page.keywords`, `page.tags` | From the header (see `docs/page-metadata.md`) |
+| `page.slug`, `page.description`, `page.keywords` | From the header (see `docs/page-metadata.md`) |
+| `page.tags`, `page.tag_slugs` | The Tags' display names, in the order written, and their slugs (see `docs/page-metadata.md`, "Tags and Categories") |
+| `page.category`, `page.category_slug` | The Category's display name and slug, or none |
 | `page.draftdate`, `page.pubdate`, `page.revdate` | RFC 3339 text in the site's time zone, such as `2024-05-08T14:30:00-07:00` |
 | `page.revnumber`, `page.revremark`, `page.draft`, `page.unlisted` | From the header |
 | `page.collection` | The name of the Collection the Page is in, such as `blog`, or none |

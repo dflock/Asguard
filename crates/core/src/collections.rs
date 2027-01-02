@@ -36,6 +36,28 @@ impl Collection {
             .parent()
             .is_some_and(|parent| parent.starts_with(&self.folder))
     }
+
+    /// The first folder below the Collection's folder on the way to
+    /// `source`, which gives a Page its default Category: `tech` for
+    /// `posts/tech/til/foo.adoc` in `posts`. None for a Page directly in
+    /// the Collection's folder, or outside it.
+    #[must_use]
+    pub fn subfolder(&self, source: &Path) -> Option<String> {
+        let below = source.parent()?.strip_prefix(&self.folder).ok()?;
+        below
+            .components()
+            .next()
+            .map(|name| name.as_os_str().to_string_lossy().into_owned())
+    }
+}
+
+/// The Collection a Page is in, as [`crate::meta::page_meta`] needs it.
+#[derive(Clone, Debug)]
+pub struct Membership<'a> {
+    /// The Collection's name.
+    pub name: &'a str,
+    /// The first folder below the Collection's, if any.
+    pub subfolder: Option<String>,
 }
 
 /// The date a Collection is sorted by.
@@ -116,5 +138,22 @@ mod tests {
         assert!(!blog.holds(Path::new("postscript/a.adoc")));
         assert!(!blog.holds(Path::new("posts.adoc")));
         assert!(!blog.holds(Path::new("pages/a.adoc")));
+    }
+
+    #[test]
+    fn the_subfolder_is_the_first_folder_below_the_collections() {
+        let blog = Collection {
+            folder: "posts".to_owned(),
+            permalink: "/blog/{slug}/".to_owned(),
+            sort: SortKey::Pubdate,
+        };
+        let subfolder = |source: &str| blog.subfolder(Path::new(source));
+        assert_eq!(subfolder("posts/tech/til/a.adoc").as_deref(), Some("tech"));
+        assert_eq!(
+            subfolder("posts/home & garden/a.adoc").as_deref(),
+            Some("home & garden")
+        );
+        assert_eq!(subfolder("posts/a.adoc"), None);
+        assert_eq!(subfolder("pages/a.adoc"), None);
     }
 }

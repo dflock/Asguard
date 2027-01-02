@@ -42,6 +42,9 @@ Diagnostics go to standard error, as for `asguard build`. The JSON is written ev
       "unlisted": false,
       "published": true,
       "tags": ["rust", "web"],
+      "tag_slugs": ["rust", "web"],
+      "category": null,
+      "category_slug": null,
       "keywords": ["rust", "web"],
       "attributes": { "pubdate": "2020-04-28 09:30", "relative-src-path": "posts/first.adoc", "series": "intro" },
       "collection": null,
@@ -80,7 +83,10 @@ The output is pretty-printed with two-space indents.
 | `draft` | boolean | `:page-draft:` is set |
 | `unlisted` | boolean | `:page-unlisted:` is set |
 | `published` | boolean | This build publishes the Page: `false` for a Draft unless `publish_drafts` is on, as with `--profile draft` |
-| `tags` | array of strings | The Tags as written: `:page-tags:` split at commas, or else the keywords |
+| `tags` | array of strings | The Tags as written: `:page-tags:` split on `;` or `,`, or else the keywords, one of each by slug ([Page metadata](page-metadata.md#tags-and-categories)) |
+| `tag_slugs` | array of strings | The slug of each Tag, in the same order as `tags` |
+| `category` | string or `null` | The Category's display name: its most common spelling |
+| `category_slug` | string or `null` | The Category's slug |
 | `keywords` | array of strings | `:keywords:`, split at commas |
 | `attributes` | object of strings | Every `page-*` attribute, without the prefix ([Page metadata](page-metadata.md)) |
 | `collection` | string or `null` | The name of the Collection the Page is in ([`site.toml`](site-toml.md#collections)) |
@@ -94,4 +100,4 @@ There's no single `date`: a script that wants one uses `pubdate`, or else `draft
 - Adding a field keeps `schema`. Scripts should ignore fields they don't know.
 - Removing or renaming a field, or changing its type or meaning, bumps `schema`.
 
-Planned additions, which keep schema 1: `category` and Tag slugs (#21).
+Templates see the Tags by their display names, the most common spelling. `tags` here is as each Page writes them.

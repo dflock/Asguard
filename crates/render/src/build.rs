@@ -218,6 +218,7 @@ fn index_site<'a>(
         &mut report.diagnostics,
     );
     report.site.sort_collections(&site.collections);
+    add_spellings(&shared, &mut report.site, &mut per_page, &kept);
     report.site.static_files = statics
         .iter()
         .map(|copy| StaticFile {
@@ -527,6 +528,37 @@ fn claim_urls(
         .collect()
 }
 
+/// Gather the Tags and Categories, and add each spelling warning to its
+/// Page's diagnostics, at the entry when the Page's own text has it.
+fn add_spellings(
+    shared: &Shared<'_>,
+    model: &mut SiteModel,
+    per_page: &mut PerPage,
+    kept: &[Kept],
+) {
+    let spellings = model.index_taxonomies();
+    if spellings.is_empty() {
+        return;
+    }
+    // Each model Page's entry in `per_page`.
+    let slots: Vec<usize> = per_page
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, (parsed, _))| parsed.then_some(slot))
+        .collect();
+    for spelling in spellings {
+        let page = &model.pages[spelling.page];
+        let path = shared.content_dir.join(&page.source);
+        let diagnostic = locate_entry(
+            spelling.diagnostic,
+            &path,
+            &kept[spelling.page].text,
+            spelling.entry,
+        );
+        per_page[slots[spelling.page]].1.push(diagnostic);
+    }
+}
+
 /// Count the copies and add their diagnostics to `report`.
 fn add_copied(report: &mut Report, copied: Vec<(Copied, Option<Diagnostic>)>) {
     for (copy, diagnostic) in copied {
@@ -679,8 +711,8 @@ fn index_one(shared: &Shared<'_>, processor: &Processor, source: &Path) -> Index
             .filter(|diagnostic| diagnostic.code != "unresolved-reference"),
     );
     let doc = parsed.document();
-    let collection = shared.site.collection_of(source).map(|(name, _)| name);
-    let (meta, problems) = page_meta(doc, &path, &text, shared.site, collection);
+    let collection = shared.site.membership(source);
+    let (meta, problems) = page_meta(doc, &path, &text, shared.site, collection.as_ref());
     diagnostics.extend(problems);
     let (docinfo, problems) = docinfo(doc, &path, &text, shared.site_dir);
     diagnostics.extend(problems);

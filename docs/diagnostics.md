@@ -22,6 +22,7 @@ Includes that are missing, refused by the sandbox, or over a size limit are erro
 
 - `missing-attribute`: a reference to an attribute that isn't defined where it's used. Defining it further down the Page is too late. An escaped reference, `\{name}`, is shown as written and isn't reported.
 - `unknown-inline-macro`, below.
+- `taxonomy-spelling`: a Tag or Category spelt differently from its most common spelling, so a published site can't show one Tag two ways (`docs/page-metadata.md`, "Tags and Categories").
 - acdc's warnings for recovered content, where it had to guess: `content-recovery`, `conditional-error`, `unsupported-counter`, `unterminated-delimited-block`, `unterminated-table`, `table-unknown-format`, `table-incomplete-row`, `table-cell-overflow` and `table-column-count`.
 
 Other warnings, such as `section-level-out-of-sequence`, stay warnings. A `publish` Profile with `strict = true` keeps everyday builds lenient and published ones strict.
@@ -104,6 +105,9 @@ The default, `--log-format human`, shows each diagnostic with its file, line and
 | `output-collision` | Two files would be written to one output path; only the first is written (`docs/urls.md`) |
 | `no-url` | A Page's `page_url` or Collection `permalink` uses a `{<name>}` placeholder the Page doesn't set, or gives a URL with an empty, `.` or `..` part; the Page isn't written |
 | `undated-page` | A Page's Collection `permalink` uses the date, and the Page has no `:page-pubdate:`, no date at the start of its file name, and, for a Draft, no `:page-draftdate:`; the Page isn't written (`docs/urls.md`) |
+| `empty-slug` | A Tag or Category has no letters or digits, so it has no slug; it's ignored |
+| `taxonomy-spelling` | A Page spells a Tag or Category differently from its most common spelling, which is what's shown (`docs/page-metadata.md`). An error with `--strict` |
+| `category-outside-collection` | A Page outside a Collection sets `:page-category:`; it's ignored |
 | `broken-xref` | An xref names a file that isn't a Page, a path outside the Content Folder, or an ID no Page defines |
 | `ambiguous-xref` | A local ID the Page doesn't define is defined on more than one other Page |
 | `broken-anchor` | An xref or link names a Page, but the Page has no such ID |

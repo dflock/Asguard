@@ -73,6 +73,9 @@ const EXPECTED: &str = r#"{
       "unlisted": true,
       "published": true,
       "tags": [],
+      "tag_slugs": [],
+      "category": null,
+      "category_slug": null,
       "keywords": [],
       "attributes": {
         "relative-src-path": "pages/404.adoc",
@@ -101,6 +104,12 @@ const EXPECTED: &str = r#"{
         "rust",
         "web"
       ],
+      "tag_slugs": [
+        "rust",
+        "web"
+      ],
+      "category": null,
+      "category_slug": null,
       "keywords": [
         "rust",
         "web"
@@ -131,6 +140,12 @@ const EXPECTED: &str = r#"{
         "Node.js",
         "tools"
       ],
+      "tag_slugs": [
+        "node-js",
+        "tools"
+      ],
+      "category": null,
+      "category_slug": null,
       "keywords": [],
       "attributes": {
         "draft": "",

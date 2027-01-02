@@ -3,7 +3,7 @@ use std::path::Path;
 use jiff::{civil, tz::TimeZone};
 
 use super::{Author, PageMeta, page_meta, parse_date};
-use crate::{config, diagnostics::Diagnostic, parse::parser_options};
+use crate::{collections::Membership, config, diagnostics::Diagnostic, parse::parser_options};
 
 fn vancouver() -> TimeZone {
     TimeZone::get("America/Vancouver").unwrap()
@@ -54,16 +54,88 @@ fn meta(source: &str) -> (PageMeta, Vec<Diagnostic>) {
 }
 
 fn meta_at(source: &str, page: &str, collection: Option<&str>) -> (PageMeta, Vec<Diagnostic>) {
+    meta_in(source, page, collection, None)
+}
+
+/// In the Collection `collection`, below its folder in `subfolder`.
+fn meta_in(
+    source: &str,
+    page: &str,
+    collection: Option<&str>,
+    subfolder: Option<&str>,
+) -> (PageMeta, Vec<Diagnostic>) {
     let site = config::parse(SITE, Path::new("site.toml"), &[]).unwrap();
     let options = parser_options(&site).build().unwrap();
     let parsed = acdc_parser::parse(source, &options).unwrap();
+    let membership = collection.map(|name| Membership {
+        name,
+        subfolder: subfolder.map(str::to_owned),
+    });
     page_meta(
         parsed.document(),
         Path::new(page),
         source,
         &site,
-        collection,
+        membership.as_ref(),
     )
+}
+
+#[test]
+fn tags_split_on_semicolons_if_there_are_any() {
+    let (page, _) = meta("= T\n:page-tags: Nick Cave & Warren Ellis; gigs, live\n\nBody.\n");
+    assert_eq!(
+        page.written_tags,
+        ["Nick Cave & Warren Ellis", "gigs, live"]
+    );
+    assert_eq!(page.tag_slugs, ["nick-cave-warren-ellis", "gigs-live"]);
+    // Keywords only split on commas.
+    let (page, _) = meta("= T\n:keywords: a; b, c\n\nBody.\n");
+    assert_eq!(page.written_tags, ["a; b", "c"]);
+}
+
+#[test]
+fn a_tag_repeated_by_slug_is_kept_once_and_an_empty_slug_is_dropped() {
+    let (page, diagnostics) = meta("= T\n:page-tags: Rust, rust, !!!, RUST\n\nBody.\n");
+    assert_eq!(page.written_tags, ["Rust"]);
+    assert_eq!(page.tag_slugs, ["rust"]);
+    let codes: Vec<(&str, Option<u32>)> = diagnostics
+        .iter()
+        .map(|d| {
+            (
+                d.code.as_str(),
+                d.place.as_ref().and_then(|place| place.line),
+            )
+        })
+        .collect();
+    assert_eq!(codes, [("empty-slug", Some(2))]);
+}
+
+#[test]
+fn the_category_is_the_attribute_or_the_subfolder() {
+    let page = "content/posts/tech/til/p.adoc";
+    let (meta, _) = meta_in("= T\n\nBody.\n", page, Some("blog"), Some("tech"));
+    assert_eq!(
+        (meta.category.as_deref(), meta.category_slug.as_deref()),
+        (Some("tech"), Some("tech"))
+    );
+    let (meta, _) = meta_in(
+        "= T\n:page-category: home & garden\n\nBody.\n",
+        page,
+        Some("blog"),
+        Some("tech"),
+    );
+    assert_eq!(meta.category_slug.as_deref(), Some("home-garden"));
+    // Directly in the Collection's folder: none.
+    let (meta, _) = meta_in("= T\n\nBody.\n", "content/posts/p.adoc", Some("blog"), None);
+    assert_eq!(meta.category, None);
+}
+
+#[test]
+fn a_category_outside_a_collection_is_ignored() {
+    let (meta, diagnostics) = meta("= T\n:page-category: tech\n\nBody.\n");
+    assert_eq!(meta.category, None);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].code, "category-outside-collection");
 }
 
 #[test]

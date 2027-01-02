@@ -284,12 +284,14 @@ impl Diagnostic {
 }
 
 /// The codes that strict mode (`--strict`, `strict` in `site.toml`) makes
-/// errors: undefined attributes, unknown inline macros, and acdc's warnings
+/// errors: undefined attributes, unknown inline macros, a Tag or Category
+/// spelt two ways, and acdc's warnings
 /// for recovered content, the kinds acdc's `ParseResult::source_recovery`
 /// counts, at the pin. Include problems are errors already.
 pub const STRICT_CODES: &[&str] = &[
     "missing-attribute",
     "unknown-inline-macro",
+    "taxonomy-spelling",
     "content-recovery",
     "conditional-error",
     "unsupported-counter",

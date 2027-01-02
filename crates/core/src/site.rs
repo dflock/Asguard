@@ -38,6 +38,7 @@ use crate::{
     collections::{Collection, SortKey},
     diagnostics::{IncludeTree, Place},
     meta::PageMeta,
+    taxonomy::{self, Spelling, Terms},
     urls::Url,
     words,
 };
@@ -58,6 +59,12 @@ pub struct SiteModel {
     /// order. Set by [`SiteModel::sort_collections`].
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub collections: BTreeMap<String, Vec<PathBuf>>,
+    /// The Tags, by slug. Set by [`SiteModel::index_taxonomies`].
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub tags: Terms,
+    /// The Categories, by slug.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub categories: Terms,
 }
 
 impl SiteModel {
@@ -98,6 +105,16 @@ impl SiteModel {
             .collect();
     }
 
+    /// Gather the Tags and Categories, and give each Page the display
+    /// names of its own (see [`crate::taxonomy`]). Call it once the Site
+    /// Model has all its Pages. Returns the spelling warnings.
+    pub fn index_taxonomies(&mut self) -> Vec<Spelling> {
+        let (tags, categories, spellings) = taxonomy::index(&mut self.pages);
+        self.tags = tags;
+        self.categories = categories;
+        spellings
+    }
+
     /// The Pages of the Collection `name`, in its `sort` order, Drafts
     /// included.
     pub fn collection(&self, name: &str) -> impl Iterator<Item = &Page> {
@@ -129,7 +146,7 @@ pub struct StaticFile {
 }
 
 /// One Page, as Indexing found it.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Page {
     /// Its path in the Content Folder, such as `posts/tech/foo.adoc`.
     pub source: PathBuf,
@@ -269,7 +286,7 @@ pub struct UnknownMacro {
 
 /// A Page's summary: where it comes from (plan v5 §4 "Page summaries"), and
 /// its plain text.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Summary {
     pub source: SummarySource,
     /// The summary as plain text, for `<meta name="description">` and search.
@@ -279,7 +296,7 @@ pub struct Summary {
 /// Where a summary comes from, in order of preference. Blocks are named by
 /// their index among the document's top-level blocks, or a section's, so
 /// they can be found again in the same Document when it's rendered (#22).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case", tag = "kind")]
 pub enum SummarySource {
     /// `:description:`.
@@ -292,6 +309,7 @@ pub enum SummarySource {
     /// block `section`.
     FirstSection { section: usize, blocks: Vec<usize> },
     /// Nothing to summarise.
+    #[default]
     None,
 }
 

@@ -76,6 +76,12 @@ pub struct IndexPage<'a> {
     pub published: bool,
     /// The Tags as written.
     pub tags: &'a [String],
+    /// The slug of each of `tags`, in the same order.
+    pub tag_slugs: &'a [String],
+    /// The Category's display name, if the Page has one.
+    pub category: Option<&'a str>,
+    /// The Category's slug.
+    pub category_slug: Option<&'a str>,
     /// `:keywords:`, split at commas.
     pub keywords: &'a [String],
     /// Every `page-*` attribute, without the prefix.
@@ -128,7 +134,10 @@ impl<'a> IndexPage<'a> {
             draft: meta.draft,
             unlisted: meta.unlisted,
             published: site.publish_drafts || !meta.draft,
-            tags: &meta.tags,
+            tags: &meta.written_tags,
+            tag_slugs: &meta.tag_slugs,
+            category: meta.category.as_deref(),
+            category_slug: meta.category_slug.as_deref(),
             keywords: &meta.keywords,
             attributes: &meta.attributes,
             collection: meta.collection.as_deref(),

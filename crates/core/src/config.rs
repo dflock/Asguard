@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use toml::Spanned;
 
 use crate::{
-    collections::{Collection, SortKey},
+    collections::{Collection, Membership, SortKey},
     diagnostics::FailureLevel,
     urls::{DEFAULT_PAGE_URL, Pattern, UrlStyle, check_static_url},
 };
@@ -205,6 +205,17 @@ impl SiteConfig {
             .iter()
             .find(|(_, collection)| collection.holds(source))
             .map(|(name, collection)| (name.as_str(), collection))
+    }
+
+    /// The Collection that holds the Page at `source`, and the first folder
+    /// below the Collection's, as [`crate::meta::page_meta`] takes them.
+    #[must_use]
+    pub fn membership(&self, source: &Path) -> Option<Membership<'_>> {
+        let (name, collection) = self.collection_of(source)?;
+        Some(Membership {
+            name,
+            subfolder: collection.subfolder(source),
+        })
     }
 
     /// The site time zone. `timezone` was checked when the file was loaded.

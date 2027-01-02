@@ -59,7 +59,7 @@ A way of classifying Pages that generates a listing page for each value, such as
 _Avoid_: Classification, facet
 
 **Category**:
-A Taxonomy with exactly one value per Page. By default the value is the Page's subfolder inside its Collection.
+A Taxonomy with at most one value per Page, for Pages in a Collection. By default the value is the Page's subfolder inside its Collection.
 _Avoid_: Folder (the folder is only the default source of the value)
 
 **Listing**:

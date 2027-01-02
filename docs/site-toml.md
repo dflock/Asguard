@@ -21,7 +21,7 @@ A site has one `site.toml`, in the Site Directory (`--site <DIR>`, default the c
 | `sitemap.enabled` | boolean | on when `url` is set | Write the sitemap. `true` without `url` is an error. |
 | `includes.max_total_bytes` | integer | 67108864 (64 MiB) | The most bytes of included content one Page can read. A document can't raise it. |
 | `failure_level` | string | `error` | When diagnostics make the exit status non-zero: `error`, `warn` (or `warning`) or `none`. Output is written either way. `--failure-level` overrides it. See `docs/diagnostics.md`. |
-| `strict` | bool | `false` | Make recovered content, undefined attributes and unknown inline macros errors. `--strict` turns it on. See `docs/diagnostics.md`. |
+| `strict` | bool | `false` | Make recovered content, undefined attributes, unknown inline macros and Tags or Categories spelt two ways errors. `--strict` turns it on. See `docs/diagnostics.md`. |
 | `words_per_minute` | integer | `250` | The reading speed for `page.reading_minutes`: Word Count divided by this, rounded up. Must be at least 1. |
 | `html_variant` | string | `standard` | The HTML acdc writes: `standard` (Asciidoctor's) or `semantic` (semantic HTML5, like Asciidoctor's `html5s` backend). Choose the one the Theme's CSS was written for. |
 | `url_style` | string | `indexify` | How a URL ends when its pattern gives no ending: `indexify` (`/guide/install/`), `html` (`/guide/install.html`) or `drop` (`/guide/install`). See `docs/urls.md`. |

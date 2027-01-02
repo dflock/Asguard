@@ -14,6 +14,7 @@ pub mod index_json;
 pub mod meta;
 pub mod parse;
 pub mod site;
+pub mod taxonomy;
 pub mod urls;
 pub mod validate;
 pub mod words;
